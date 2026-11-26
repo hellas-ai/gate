@@ -45,7 +45,7 @@ hellas-share = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f8
 hellas-attestation = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f85b315875b25d0dde08116a6d3f076", features = ["apple-app-attest"] }
 hellas-gateway = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f85b315875b25d0dde08116a6d3f076" }
 hellas-private = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f85b315875b25d0dde08116a6d3f076" }
-hellas-rpc = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f85b315875b25d0dde08116a6d3f076", features = ["host-control", "execute", "fetch", "work"] }
+hellas-rpc = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f85b315875b25d0dde08116a6d3f076", features = ["host-control", "fetch", "work"] }
 hellas-sdk = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f85b315875b25d0dde08116a6d3f076", default-features = false }
 hellas-wire = { git = "https://github.com/hellas-ai/hellas", rev = "737b810f4f85b315875b25d0dde08116a6d3f076", features = ["unix"] }
 # The same bundled SQLite that hellas's Work journals compile in; history.rs

@@ -31,16 +31,14 @@ mod native {
     use std::ffi::{CStr, CString, c_char};
 
     use hellas_attestation::{
-        AppleCredential, AttestationError, Attester, Binding, RootProver, apple_client_data_hash,
+        AppleCredential, AttestationError, RootProver, apple_client_data_hash,
     };
     use hellas_auth::Digest;
-    use hellas_rpc::pb::execute::AssuranceEvidence;
-    use hellas_rpc::{APPLE_APP_ATTEST, ContentId, RootProof};
+    use hellas_rpc::RootProof;
 
     #[derive(Clone)]
     pub struct AppleAppAttestRoot {
         key: String,
-        credential: ContentId,
     }
 
     impl AppleAppAttestRoot {
@@ -59,17 +57,11 @@ mod native {
                 attestation,
                 client_data_hash: hash,
             };
-            Ok((
-                Self {
-                    key,
-                    credential: credential.content_id(),
-                },
-                credential,
-            ))
+            Ok((Self { key }, credential))
         }
 
-        pub fn load(key: String, credential: ContentId) -> Self {
-            Self { key, credential }
+        pub fn load(key: String) -> Self {
+            Self { key }
         }
 
         pub fn key(&self) -> &str {
@@ -85,16 +77,6 @@ mod native {
             tokio::task::spawn_blocking(move || root.assertion(hash))
                 .await
                 .map_err(|error| AttestationError::Platform(error.to_string()))?
-        }
-    }
-
-    impl Attester for AppleAppAttestRoot {
-        async fn attest(&self, binding: Binding) -> Result<AssuranceEvidence, AttestationError> {
-            Ok(AssuranceEvidence {
-                codec: APPLE_APP_ATTEST.into(),
-                credential: self.credential.as_bytes().to_vec(),
-                proof: self.assertion_async(*binding.as_bytes()).await?,
-            })
         }
     }
 
@@ -182,7 +164,7 @@ impl AppleAppAttestRoot {
         ))
     }
 
-    pub fn load(_key: String, _credential: hellas_rpc::ContentId) -> Self {
+    pub fn load(_key: String) -> Self {
         Self
     }
 
@@ -275,7 +257,7 @@ mod hardware_tests {
         .unwrap();
         // Reconstruct using the same hardware key identifier, as persisted
         // provider identity loading does; no private key leaves DeviceCheck.
-        let reloaded = AppleAppAttestRoot::load(root.key().to_owned(), credential.content_id());
+        let reloaded = AppleAppAttestRoot::load(root.key().to_owned());
         std::fs::File::open("/dev/urandom")
             .unwrap()
             .read_exact(&mut nonce)
