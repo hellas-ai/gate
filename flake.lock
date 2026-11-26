@@ -15,23 +15,6 @@
         "type": "github"
       }
     },
-    "hellas": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1795115851,
-        "narHash": "sha256-o7/dyBESgbFCRmAT6qNLsFdQg4sU4A98n8OCzNkseok=",
-        "owner": "hellas-ai",
-        "repo": "hellas",
-        "rev": "737b810f4f85b315875b25d0dde08116a6d3f076",
-        "type": "github"
-      },
-      "original": {
-        "owner": "hellas-ai",
-        "repo": "hellas",
-        "rev": "737b810f4f85b315875b25d0dde08116a6d3f076",
-        "type": "github"
-      }
-    },
     "hellas-build": {
       "inputs": {
         "crane": "crane",
@@ -70,7 +53,6 @@
     },
     "root": {
       "inputs": {
-        "hellas": "hellas",
         "hellas-build": "hellas-build",
         "nixpkgs": [
           "hellas-build",

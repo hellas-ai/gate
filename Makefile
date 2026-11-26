@@ -1,14 +1,11 @@
-.PHONY: bindings check check-pin check-chain dev ui-check ui-build
+.PHONY: bindings check check-chain dev ui-check ui-build
 
 export CARGO_TARGET_DIR ?= $(CURDIR)/target
 
 bindings:
 	cargo test --locked -p hellas-gate --lib export_bindings
 
-check-pin:
-	python3 scripts/check-hellas-pin.py
-
-check: check-pin bindings ui-build
+check: bindings ui-build
 	cargo fmt --all -- --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 	cargo test --locked --workspace
