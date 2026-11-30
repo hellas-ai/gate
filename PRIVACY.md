@@ -1,10 +1,9 @@
 # How do I know this is private?
 
-A requester approves a provider's identity and the work it may perform. A trusted
-person can share Fetch access through a grant. Apple App Attest can additionally
-verify that a remote provider uses an independently approved executable.
-Attestation identifies software; reviewing that software and its configuration
-remains part of deciding whether to trust it.
+A requester chooses a provider and the work it may perform. A trusted person
+can share Fetch access through a grant. Gate checks Secure Enclave providers
+against the built-in Gate app ID. That policy accepts any build of the app.
+Select Apple App Attest to require a Secure Enclave provider.
 
 The shipping `ai.hellas.gate` attested paid journey has not been tested on hardware
 here. Software-signed tests are not Apple evidence. The ignored
@@ -38,16 +37,15 @@ Code: [credential scope](https://github.com/hellas-ai/hellas/blob/18f887a508fafa
 ## What Apple verification establishes
 
 The client verifies the enrollment certificate chain against Apple's App
-Attestation Root CA, the App ID hash, key identity and approved full CDHash.
+Attestation Root CA and checks the key identity and Gate app ID.
 A fresh signed assertion binds the enrolled producer and transport identity to
 the live QUIC connection, challenge and service. Persisted assertion counters
 reject replay before work requests disclose their data.
 
-Obtain the expected enrollment, App ID and full build hash independently of the
-provider. App Attest does not audit the executable, prove the API's claims or
-freeze mutable settings. The release review must connect the approved hash to
-reviewed source. This repository does not demonstrate an independently
-reproducible mapping from source to a signed release hash.
+Use the expected provider address for paid work. If you pin a build in the
+Hellas CLI, obtain its full CDHash from the signed release you reviewed.
+App Attest does not audit the executable, prove the API's claims or freeze
+mutable settings.
 
 Code: [DeviceCheck bridge](src-tauri/src/apple_app_attest.m),
 [key and enrollment](src-tauri/src/apple.rs),
@@ -59,6 +57,7 @@ new hardware challenge.
 
 ## Upstream TLS and account limits
 
+Gate configures only HTTPS upstreams, including at private addresses.
 Fetch clients disable proxies and redirects and verify TLS hostnames. Public
 HTTPS and OpenAI Responses use bundled WebPKI roots, so installing a system CA
 does not add an upstream trust anchor. Generic HTTP can explicitly select private
@@ -81,9 +80,9 @@ vendor billing alongside the provider's identity.
 Inspect the final signed app using `codesign --verify --deep --strict --verbose=2`
 and `codesign --display --verbose=4`. Compare the full 64-hex
 `CandidateCDHashFull sha256`, the application identifier and signing authority.
-Local signature inspection alone does not verify a remote connection. Require
-Apple assurance and independently obtained pins in the requester’s trust policy;
-approving a policy alone is not successful live verification.
+Require Apple App Attest for live verification of a remote provider. To
+restrict acceptance to the inspected build, use the Hellas CLI’s
+`--require-apple-cdhash` flag with the full SHA-256 CDHash.
 
 See [signing and provisioning](docs/SIGNING.md) for the platform requirements and
 probe procedure. Trust still depends on Apple's root and platform enforcement,

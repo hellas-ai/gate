@@ -6,15 +6,14 @@ SDK `ExecutorGateway` targets and their durable channels. Paid roles use verifie
 light-client reads against the selected chain profile.
 
 Read [the privacy and trust boundaries](PRIVACY.md) before sharing an account or
-approving a provider.
+selecting a provider.
 
 A person has a P-256 passkey principal. Each installation has separate node and
 transport keys; provider attestation has its own key. On macOS, Gate uses AuthenticationServices to create a system passkey and request
 user verification for owner approvals. Gate stores its public key and credential
 identifier, never its private key. The explicit software authenticator remains
 for development: assertions prove user presence, not user verification. Signed
-macOS passkey and provisioned App Attest runtime acceptance remain release checks. Gate never silently substitutes software
-assurance for an Apple policy.
+macOS passkey and provisioned App Attest runtime acceptance remain release checks.
 
 ## Develop and verify
 
@@ -27,9 +26,8 @@ nix develop -c make check
 nix develop -c make dev
 ```
 
-`make check` checks the Cargo/Nix Hellas pin, regenerates TypeScript bindings,
-builds and tests the shipped UI bundle, and runs formatting, strict Clippy and
-Rust tests. The optional chain acceptance uses the SDK's six independently
+`make check` regenerates TypeScript bindings, builds and tests the shipped UI
+bundle, and runs formatting, strict Clippy and Rust tests. The optional chain acceptance uses the SDK's six independently
 executing validators. Its fixture orders blocks; signatures, execution,
 replication and funded SDK channels remain real:
 
@@ -68,7 +66,7 @@ journal stores the daemon configuration and backend secrets atomically in the pr
 application data directory. Upstream keys are write-only: Configure accepts them,
 and Watch returns only their scopes. The provider selects credentials by exact
 origin, path and method; scopes within one backend must not overlap. The editor has no separate key catalogue.
-Verified cards, offers, trust approvals, replay counters, channel journals and history
+Verified cards, offers, replay counters, channel journals and history
 also remain in the private application data directory.
 History and browser state never store access or upstream secrets.
 
@@ -87,13 +85,14 @@ authorized and paid work.
 Import a signed ContactCard, compare its fingerprint independently and explicitly
 confirm the recipient's device node key. Shares select per-upstream allowances
 and retain their budget ancestry. AccessBundle v2 includes all selected offers
-and a device-bound credential; import checks both person and device. Trust is
-approved separately in the SDK TrustPolicyStore with independently obtained
-provider enrollment pins and, when required, Apple app-ID/CDHash pins.
+and a device-bound credential. Import checks both person and device. The signed
+offer identifies the provider enrollment. Gate accepts Apple-attested providers
+with app ID `2F53L9ZR3N.ai.hellas.gate` at either assurance level. Select
+Apple App Attest to require a Secure Enclave provider.
 
 All access forms use the same fixed lifetime choices: 1 day, 1 week (the default),
-30 days, 365 days or Unlimited (100 years). Revisions and counters survive normal
-restart and trust changes. Pause, quota editing and revocation use the existing
+30 days, 365 days or Unlimited (100 years). Revisions and counters survive
+restart. Pause, quota editing and revocation use the existing
 Work/Auth authority operations.
 
 Run selects imported access or a named typed paid pool, then accepts the actual
@@ -119,14 +118,13 @@ stake coin must fit the configured cap. Stopping Serve stops its Iroh listener,
 including authorized and paid serving; existing channels retain their signed terms.
 
 A requester selects an `ENROLLMENT_ID@NODE_ID` provider address (shown in Serve),
-independently approved trust, named route and
-price. Quote discovery does not fund a channel. The first accepted request asks
+required assurance, named route and price. Quote discovery does not fund a channel. The first accepted request asks
 the owner to approve an exact funding split; the SDK retains funding and channel
 state for recovery. Each provider belongs to one paid pool. Reuse that pool for
 retained work. Native Run and HTTP use the daemon’s outgoing transport identity; retained journals
-are scoped to the chain and full approved provider address. The address's
-enrollment must match the approval; the SDK verifies it on quote, funding and
-reconnect, including retained channels. Node IDs alone are rejected.
+are scoped to the chain and full provider address. The SDK checks the address's
+enrollment and the Apple policy on quote, funding and reconnect, including
+retained channels. Node IDs alone are rejected.
 
 Run declares its selected target through Configure/Watch. HTTP and Run use the
 same channel owner and the timing and limits selected in the paid pool. Paid Serve
@@ -138,8 +136,9 @@ contract. There is no separate environment allowlist. The SDK's job API accepts
 an explicit buyer contract, but its gateway API does not yet expose that choice.
 
 The loopback gateway supports Responses with authorized or paid funding, and
-HTTP with either funding mode. Named `gateway.invoke` credentials are issued, rotated
-and revoked through the authority. Interrupted preparation appears as pending;
+HTTP with either funding mode. Every request, including requests from local apps,
+requires a named `gateway.invoke` credential. The authority issues, rotates and
+revokes these credentials. Interrupted preparation appears as pending;
 an owner can reconcile the exact retained credential or cancel it. Expired or
 revoked credentials cannot invoke work. No gateway key grants node control.
 

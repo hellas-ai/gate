@@ -1,10 +1,10 @@
 //! Run and HTTP targets are declared through the daemon's Configure/Watch surface.
-use crate::{contacts, control::LocalNode, dto::*, identity, paid, trust, vault};
+use crate::{contacts, control::LocalNode, dto::*, identity, paid, vault};
 use anyhow::{Context, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hellas_auth::authority::*;
 use hellas_gateway::{WorkExecutionBackend, WorkFetchRequest};
-use hellas_sdk::{ExecutorGateway, grant_client::UnpinnedOffer};
+use hellas_sdk::ExecutorGateway;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -15,7 +15,6 @@ pub struct Target {
     pub backend: Arc<ExecutorGateway>,
     pub service: String,
     pub method: String,
-    pub presentation: FetchPresentation,
 }
 pub(crate) struct ConfiguredTarget {
     pub id: String,
@@ -23,18 +22,6 @@ pub(crate) struct ConfiguredTarget {
     pub service: String,
     pub method: String,
     pub presentation: FetchPresentation,
-}
-enum Selection {
-    Authorized {
-        access: contacts::Imported,
-        offer: Box<hellas_authority::model::grant::records::SignedOffer>,
-        policy: Box<hellas_authority::model::grant::records::GrantPolicy>,
-        trust: Box<hellas_sdk::client::ProviderTrustAnchor>,
-    },
-    Paid {
-        selected: Box<PaidProviderInput>,
-        providers: Vec<paid::ProviderSnapshot>,
-    },
 }
 fn backend_id(channel: &str) -> String {
     format!(
@@ -44,7 +31,7 @@ fn backend_id(channel: &str) -> String {
 }
 fn route(
     policy: &hellas_rpc::protocol::invocation::InvocationPolicy,
-) -> anyhow::Result<(String, String, FetchPresentation, hellas_rpc::ContentId)> {
+) -> anyhow::Result<(String, String, FetchPresentation)> {
     use hellas_rpc::protocol::invocation::{Admission, fetch::FetchRoutePolicy};
     let [Admission::Fetch { admission }] = policy.admissions.as_slice() else {
         anyhow::bail!("select a resource with one named Fetch route");
@@ -62,7 +49,6 @@ fn route(
                 anyhow::bail!("this Fetch schema has no supported Gate presentation")
             }
         },
-        admission.contract.manifest_id(),
     ))
 }
 
@@ -75,12 +61,18 @@ impl Clients {
             directory: directory.into(),
         }
     }
-    fn selection(&self, local: &LocalNode, input: &WorkClientConfig) -> anyhow::Result<Selection> {
-        match &input.target {
+    pub(crate) async fn configuration(
+        &self,
+        local: &LocalNode,
+        input: &WorkTarget,
+    ) -> anyhow::Result<ConfiguredTarget> {
+        use hellas_sdk::daemon_config::{Backend, BackendKind};
+        let (id, kind, service, method, presentation) = match input {
             WorkTarget::Authorized {
                 access_id,
                 allowance,
                 resource,
+                assurance,
             } => {
                 let access = contacts::imported(&self.directory, access_id)?;
                 ensure!(
@@ -110,74 +102,27 @@ impl Clients {
                     .into_iter()
                     .find(|o| o.offer().grant.id.to_string() == *allowance)
                     .context("allowance is absent from this access bundle")?;
-                let selected = offer
+                let policy = offer
                     .offer()
                     .grant
                     .policies
                     .iter()
                     .find(|p| p.name == *resource)
-                    .context("selected resource is absent from this allowance")?
-                    .clone();
-                route(&selected.invocation_policy)?;
-                let trust = trust::resolve(&self.directory, &input.trust_policy)?;
-                Ok(Selection::Authorized {
-                    access,
-                    offer: Box::new(offer),
-                    policy: Box::new(selected),
-                    trust: Box::new(trust),
-                })
-            }
-            WorkTarget::Paid {
-                pool_id,
-                provider,
-                service,
-                method,
-            } => {
-                let pool: PaidPoolInput = vault::read(&paid::pool_path(&self.directory, pool_id)?)?
-                    .context("configure a typed paid pool first")?;
-                let providers = paid::pool_snapshot(&self.directory, &pool)?;
-                let selected = pool
-                    .providers
-                    .iter()
-                    .find(|p| p.provider == *provider)
-                    .context("provider is absent from paid pool")?
-                    .clone();
-                ensure!(
-                    selected.trust_policy == input.trust_policy,
-                    "Run trust policy must match selected pool provider"
-                );
-                ensure!(
-                    *service == selected.policy.service && *method == selected.policy.method,
-                    "paid route differs from selected policy"
-                );
-                Ok(Selection::Paid {
-                    selected: Box::new(selected),
-                    providers,
-                })
-            }
-        }
-    }
-    pub(crate) async fn configuration(
-        &self,
-        local: &LocalNode,
-        input: &WorkClientConfig,
-    ) -> anyhow::Result<ConfiguredTarget> {
-        use hellas_sdk::daemon_config::{Backend, BackendKind, Trust};
-        let trust = Some(Trust {
-            store: self.directory.join("trust"),
-            policy: input.trust_policy.clone(),
-        });
-        let (id, kind, service, method, presentation) = match self.selection(local, input)? {
-            Selection::Authorized {
-                access,
-                offer,
-                policy,
-                trust: approved,
-            } => {
-                let (service, method, presentation, _) = route(&policy.invocation_policy)?;
-                UnpinnedOffer::decode(&offer.encode()?, UnixMillis::now()?)?.pin(&approved)?;
+                    .context("selected resource is absent from this allowance")?;
+                let resource = policy.resource;
+                let (service, method, presentation) = route(&policy.invocation_policy)?;
+                let assurance = (*assurance).into();
+                let enrollment = &offer.offer().provider;
+                let provider = hellas_sdk::client::ProviderAddress::of(enrollment)?;
+                provider
+                    .trust(
+                        assurance,
+                        hellas_attestation::ApplePolicy::default(),
+                        hellas_sdk::identity::assertion_counters(&self.directory),
+                    )
+                    .verify_enrollment(enrollment)?;
                 let bundle = hellas_sdk::access_bundle::AccessBundle {
-                    offers: vec![*offer],
+                    offers: vec![offer],
                     authority: access.authority,
                     authorization: access.authorization,
                     subject: access.subject,
@@ -196,24 +141,34 @@ impl Clients {
                     )),
                     BackendKind::Grant {
                         access: Some(STANDARD.encode(bundle.encode()?)),
-                        resource: Some(policy.resource),
+                        resource: Some(resource),
                         evaluator: None,
-                        trust,
+                        assurance,
+                        require_apple_app_id: None,
+                        require_apple_cdhash: None,
                     },
                     service,
                     method,
                     presentation,
                 )
             }
-            Selection::Paid {
-                selected,
-                providers,
-                ..
+            WorkTarget::Paid {
+                pool_id,
+                provider,
+                service,
+                method,
             } => {
-                let snapshot = providers
+                let pool: PaidPoolInput = vault::read(&paid::pool_path(&self.directory, pool_id)?)?
+                    .context("configure a typed paid pool first")?;
+                let snapshot = paid::pool_snapshot(&self.directory, &pool)?
                     .into_iter()
-                    .find(|p| p.input.provider == selected.provider)
-                    .context("paid provider is missing")?;
+                    .find(|p| p.input.provider == *provider)
+                    .context("provider is absent from paid pool")?;
+                let selected = snapshot.input;
+                ensure!(
+                    *service == selected.policy.service && *method == selected.policy.method,
+                    "paid route differs from selected policy"
+                );
                 (
                     backend_id(&format!(
                         "paid:{}:{}",
@@ -234,7 +189,9 @@ impl Clients {
                         chain: Some(snapshot.profile.to_file()),
                         max_price: selected.policy.fixed_price,
                         evaluator: None,
-                        trust,
+                        assurance: selected.assurance.into(),
+                        require_apple_app_id: None,
+                        require_apple_cdhash: None,
                     },
                     selected.policy.service,
                     selected.policy.method,
@@ -253,11 +210,7 @@ impl Clients {
             presentation,
         })
     }
-    pub async fn target(
-        &self,
-        local: &LocalNode,
-        input: &WorkClientConfig,
-    ) -> anyhow::Result<Arc<Target>> {
+    pub async fn target(&self, local: &LocalNode, input: &WorkTarget) -> anyhow::Result<Target> {
         let selected = self.configuration(local, input).await?;
         let session = local.session(true).await?;
         let view = session
@@ -285,13 +238,12 @@ impl Clients {
                     (hellas_rpc::FetchSchema::HttpV1, FetchPresentation::Http)
                     | (hellas_rpc::FetchSchema::StatelessResponsesV1, FetchPresentation::Responses))
         }), "quoted route differs from selected policy");
-        Ok(Arc::new(Target {
+        Ok(Target {
             id: selected.id,
             backend,
             service: selected.service,
             method: selected.method,
-            presentation: selected.presentation,
-        }))
+        })
     }
     pub async fn save_pool(&self, input: PaidPoolInput) -> anyhow::Result<()> {
         paid::save_pool(&self.directory, input)
@@ -358,11 +310,10 @@ mod tests {
             (http.clone(), FetchPresentation::Http),
             (responses, FetchPresentation::Responses),
         ] {
-            let selected = policy(contract.clone());
+            let selected = policy(contract);
             selected.validate().unwrap();
-            let (_, _, actual, environment) = route(&selected).unwrap();
+            let (_, _, actual) = route(&selected).unwrap();
             assert_eq!(actual, presentation);
-            assert_eq!(environment, contract.manifest_id());
         }
         let unsupported = policy(
             hellas_rpc::FetchContract::new(
@@ -377,10 +328,9 @@ mod tests {
         assert!(route(&unsupported).is_err());
 
         let mut ambiguous = policy(http);
-        ambiguous.admissions.push(Admission::Compute {
-            evaluator: hellas_rpc::protocol::invocation::compute::EVALUATOR.into(),
-            programs: hellas_rpc::protocol::invocation::ComputePrograms::Any {},
-        });
+        ambiguous.admissions.push(Admission::evaluator(
+            hellas_rpc::protocol::invocation::compute::evaluator("cuda", "sm_80"),
+        ));
         ambiguous.validate().unwrap();
         assert!(route(&ambiguous).is_err());
     }

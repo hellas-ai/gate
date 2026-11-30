@@ -82,8 +82,6 @@ fn main() {
             commands::list_access,
             commands::revoke_share,
             commands::pause_allowance,
-            commands::list_trust,
-            commands::approve_trust,
             commands::list_history,
             commands::delete_history,
             commands::clear_history,

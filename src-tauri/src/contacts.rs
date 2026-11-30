@@ -97,9 +97,7 @@ pub fn validate(input: &ContactInput) -> anyhow::Result<()> {
     let _card = hellas_authority::model::grant::records::decode_contact_card(
         &STANDARD.decode(&input.card)?,
     )?;
-    let _holder = NodeKey::from_public_key(hellas_auth::PublicKey::Secp256k1(
-        crate::trust::fixed(&input.holder)?,
-    ))?;
+    let _holder = crate::credentials::decode_node_key(&input.holder)?;
     Ok(())
 }
 pub fn add(directory: &Path, input: ContactInput) -> anyhow::Result<ContactView> {
@@ -112,9 +110,7 @@ pub fn add(directory: &Path, input: ContactInput) -> anyhow::Result<ContactView>
     let card = hellas_authority::model::grant::records::decode_contact_card(
         &STANDARD.decode(&input.card)?,
     )?;
-    let holder = NodeKey::from_public_key(hellas_auth::PublicKey::Secp256k1(crate::trust::fixed(
-        &input.holder,
-    )?))?;
+    let holder = crate::credentials::decode_node_key(&input.holder)?;
     let id = card.principal().to_string();
     let path = named(directory, "contacts", &id)?;
     let mut contact = vault::read::<Contact>(&path)?.unwrap_or(Contact {
@@ -258,9 +254,7 @@ pub async fn share_session(
     }
     let contact = vault::read::<Contact>(&named(directory, "contacts", &input.contact)?)?
         .context("verify the contact first")?;
-    let holder = NodeKey::from_public_key(hellas_auth::PublicKey::Secp256k1(crate::trust::fixed(
-        &input.holder,
-    )?))?;
+    let holder = crate::credentials::decode_node_key(&input.holder)?;
     ensure!(
         contact.devices.contains(&holder),
         "confirm this recipient device before sharing"

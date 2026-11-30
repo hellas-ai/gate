@@ -62,7 +62,7 @@ impl History {
         statement.bind_text(3, &format!("{:?}", request.kind))?;
         statement.bind_text(
             4,
-            &hellas_rpc::ContentId::hash(serde_json::to_string(&request.client.target)?.as_bytes())
+            &hellas_rpc::ContentId::hash(serde_json::to_string(&request.client)?.as_bytes())
                 .to_string(),
         )?;
         statement.bind_text(5, &request_json)?;
@@ -321,13 +321,11 @@ mod tests {
         RunRequest {
             kind: RunKind::Fetch,
             input: "hello".into(),
-            client: crate::dto::WorkClientConfig {
-                target: crate::dto::WorkTarget::Authorized {
-                    access_id: "fixture-access".into(),
-                    allowance: "fixture-allowance".into(),
-                    resource: "responses".into(),
-                },
-                trust_policy: "approved-provider".into(),
+            client: crate::dto::WorkTarget::Authorized {
+                access_id: "fixture-access".into(),
+                assurance: crate::dto::RequiredAssurance::ProducerSigned,
+                allowance: "fixture-allowance".into(),
+                resource: "responses".into(),
             },
         }
     }

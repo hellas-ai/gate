@@ -1,5 +1,5 @@
 //! Standing paid terms and requester settings use the SDK's authority and funding owner.
-use crate::{dto::*, trust, vault};
+use crate::{dto::*, vault};
 use anyhow::{Context, ensure};
 use hellas_channel::model::{
     paid_policy::{OfferPolicy, PaidPolicy},
@@ -118,35 +118,26 @@ pub(crate) fn pool_snapshot(
         !pool.providers.is_empty() && pool.providers.len() <= 16,
         "select 1 to 16 paid providers"
     );
-    let addresses = pool
+    let nodes = pool
         .providers
         .iter()
         .map(|input| {
             input
                 .provider
                 .parse::<hellas_sdk::client::ProviderAddress>()
+                .map(|address| address.node)
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    let nodes = addresses
-        .iter()
-        .map(|provider| provider.node)
-        .collect::<std::collections::BTreeSet<_>>();
-    ensure!(nodes.len() == addresses.len(), "duplicate paid provider");
+        .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+    ensure!(
+        nodes.len() == pool.providers.len(),
+        "duplicate paid provider"
+    );
     validate_assignments(directory, &pool.id, &nodes)?;
     let mut providers = Vec::new();
-    let mut snapshots =
-        std::collections::BTreeMap::<String, hellas_sdk::client::ProviderTrustAnchor>::new();
-    for (input, provider) in pool.providers.iter().zip(addresses) {
+    for input in &pool.providers {
         FetchRoutePolicy::sealed_route(&input.policy.service, &input.policy.method)?;
         let profile = profile(&input.policy.chain)?;
         WorkConfig::validate_profile(&profile)?;
-        let approved = match snapshots.entry(input.trust_policy.clone()) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.get().clone(),
-            std::collections::btree_map::Entry::Vacant(entry) => entry
-                .insert(trust::resolve(directory, &input.trust_policy)?)
-                .clone(),
-        };
-        provider.trust(approved.required_assurance, Some(&approved))?;
         hellas_sdk::paid_client::validate_terms(
             input.policy.fixed_price,
             input.acceptance_blocks,

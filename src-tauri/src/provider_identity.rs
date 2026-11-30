@@ -23,12 +23,8 @@ impl ListenerProver {
                 .provider()
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("provider is unbound"))?;
-            let PlatformEnrollment::AppleAppAttest(platform) = enrollment.platform else {
+            let PlatformEnrollment::AppleAppAttest(_) = enrollment.platform else {
                 anyhow::bail!("provider does not use App Attest")
-            };
-            let credential = hellas_attestation::AppleCredential {
-                attestation: platform.attestation_object,
-                client_data_hash: platform.client_data_hash,
             };
             let reference = String::from_utf8(
                 self.vault
@@ -36,7 +32,7 @@ impl ListenerProver {
                     .await?
                     .to_vec(),
             )?;
-            Ok(AppleAppAttestRoot::load(reference, credential.content_id()))
+            Ok(AppleAppAttestRoot::load(reference))
         }
         .await;
         load.map_err(|e| AttestationError::Platform(e.to_string()))
@@ -113,7 +109,7 @@ impl ProviderIdentity {
                         bytes.as_slice().try_into()?,
                     )?)
                 }
-                PlatformEnrollment::AppleAppAttest(platform) => {
+                PlatformEnrollment::AppleAppAttest(_) => {
                     ensure!(!software, "provider is already Apple-attested");
                     let key = String::from_utf8(
                         local
@@ -122,14 +118,7 @@ impl ProviderIdentity {
                             .await?
                             .to_vec(),
                     )?;
-                    let credential = hellas_attestation::AppleCredential {
-                        attestation: platform.attestation_object.clone(),
-                        client_data_hash: platform.client_data_hash,
-                    };
-                    ProviderRoot::Apple(Arc::new(AppleAppAttestRoot::load(
-                        key,
-                        credential.content_id(),
-                    )))
+                    ProviderRoot::Apple(Arc::new(AppleAppAttestRoot::load(key)))
                 }
             };
             return Ok(Self {
@@ -168,10 +157,8 @@ impl ProviderIdentity {
             let validation_time = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_secs();
-            let identity = hellas_attestation::apple_credential_identity(&credential.attestation)?;
             let registered = hellas_attestation::register_apple(
                 &credential,
-                identity.rp_id_hash,
                 hellas_attestation::apple_app_attest_root_ca(),
                 hellas_attestation::AnchorTime(validation_time),
             )?;

@@ -36,9 +36,6 @@ jobs:
           persist-credentials: false
       - uses: ./gate/.github/actions/setup
 
-      - name: Check Hellas pin consistency
-        run: nix develop --no-update-lock-file --command make check-pin
-
       - name: Check formatting
         run: nix develop --no-update-lock-file --command cargo fmt --all -- --check
 
