@@ -858,10 +858,11 @@ dependencies = [
 [[package]]
 name = "catena-models"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/catena-models.git?rev=4bb7fddf71c6e795fa0894b6c316fbeeed32f9c4#4bb7fddf71c6e795fa0894b6c316fbeeed32f9c4"
+source = "git+https://github.com/georgewhewell/catena-models.git?rev=cdfb954ca9b5d7fc0e2f4a923e4ccd6897f034c2#cdfb954ca9b5d7fc0e2f4a923e4ccd6897f034c2"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "catena-lang",
  "clap",
  "hf-hub",
@@ -883,11 +884,12 @@ dependencies = [
  "safetensors",
  "serde",
  "serde_json",
- "tokenizers 0.22.2",
+ "tokenizers",
  "tokio",
  "tokio-stream",
  "tracing",
  "tracing-subscriber",
+ "unicode_categories",
 ]
 
 [[package]]
@@ -1958,12 +1960,6 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "daachorse"
-version = "3.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5614204febbc33cc07a2806aa6440b904ac012b68eecc37f4493ea4a76455a3d"
 
 [[package]]
 name = "darling"
@@ -3485,7 +3481,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "hellas-adaptors"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "base64 0.23.1",
  "futures-core",
@@ -3500,7 +3496,7 @@ dependencies = [
 [[package]]
 name = "hellas-admission"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "serde",
 ]
@@ -3508,12 +3504,13 @@ dependencies = [
 [[package]]
 name = "hellas-attestation"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "base64 0.23.1",
  "ciborium",
  "hellas-auth",
  "hellas-rpc",
+ "hex",
  "p256",
  "rustls-pki-types",
  "rustls-webpki",
@@ -3527,7 +3524,7 @@ dependencies = [
 [[package]]
 name = "hellas-auth"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
@@ -3546,7 +3543,7 @@ dependencies = [
 [[package]]
 name = "hellas-authority"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -3585,7 +3582,7 @@ dependencies = [
 [[package]]
 name = "hellas-chain"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "axum",
  "base64ct",
@@ -3636,7 +3633,7 @@ dependencies = [
 [[package]]
 name = "hellas-channel"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -3669,7 +3666,7 @@ dependencies = [
 [[package]]
 name = "hellas-client"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3701,7 +3698,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "tokenizers 0.23.2",
+ "tokenizers",
  "tokio",
  "tracing",
 ]
@@ -3709,7 +3706,7 @@ dependencies = [
 [[package]]
 name = "hellas-executor"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -3787,7 +3784,7 @@ dependencies = [
 [[package]]
 name = "hellas-gateway"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "async-stream",
  "axum",
@@ -3825,7 +3822,7 @@ dependencies = [
 [[package]]
 name = "hellas-genesis"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "hex",
  "serde",
@@ -3838,7 +3835,7 @@ dependencies = [
 [[package]]
 name = "hellas-kernel"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "hellas-webauthn",
  "hellas-xet",
@@ -3849,7 +3846,7 @@ dependencies = [
 [[package]]
 name = "hellas-presentation"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "anyhow",
  "catena-models",
@@ -3867,7 +3864,7 @@ dependencies = [
 [[package]]
 name = "hellas-private"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",
@@ -3884,7 +3881,7 @@ dependencies = [
 [[package]]
 name = "hellas-providers"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "async-stream",
  "base64 0.23.1",
@@ -3910,7 +3907,7 @@ dependencies = [
 [[package]]
 name = "hellas-rpc"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "base64 0.23.1",
  "base64ct",
@@ -3947,8 +3944,9 @@ dependencies = [
 [[package]]
 name = "hellas-sdk"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
+ "anyhow",
  "arc-swap",
  "async-stream",
  "axum",
@@ -3994,7 +3992,7 @@ dependencies = [
 [[package]]
 name = "hellas-share"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "hellas-adaptors",
  "hellas-auth",
@@ -4010,7 +4008,7 @@ dependencies = [
 [[package]]
 name = "hellas-store"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -4025,6 +4023,7 @@ dependencies = [
  "iroh",
  "libc",
  "lz4_flex 0.14.0",
+ "percent-encoding",
  "prost",
  "serde",
  "serde_ipld_dagcbor",
@@ -4042,7 +4041,7 @@ dependencies = [
 [[package]]
 name = "hellas-webauthn"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "p256",
  "sha2 0.11.1",
@@ -4051,7 +4050,7 @@ dependencies = [
 [[package]]
 name = "hellas-wire"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "async-stream",
  "blake3",
@@ -4087,7 +4086,7 @@ dependencies = [
 [[package]]
 name = "hellas-xet"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=737b810f4f85b315875b25d0dde08116a6d3f076#737b810f4f85b315875b25d0dde08116a6d3f076"
+source = "git+https://github.com/hellas-ai/hellas?rev=c14d6f5f421699359693b4b162cf70b9ad692bf1#c14d6f5f421699359693b4b162cf70b9ad692bf1"
 dependencies = [
  "blake3",
  "gearhash",
@@ -5595,6 +5594,7 @@ version = "2.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
 dependencies = [
+ "indexmap 2.14.2",
  "memo-map",
  "serde",
  "serde_json",
@@ -8318,6 +8318,8 @@ version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
 dependencies = [
+ "foldhash 0.2.0",
+ "indexmap 2.14.2",
  "itoa",
  "memchr",
  "serde",
@@ -9631,39 +9633,6 @@ dependencies = [
  "ahash",
  "aho-corasick",
  "compact_str",
- "dary_heap",
- "derive_builder",
- "esaxx-rs",
- "getrandom 0.3.4",
- "itertools 0.14.0",
- "log",
- "macro_rules_attribute",
- "monostate",
- "onig",
- "paste",
- "rand 0.9.5",
- "rayon",
- "rayon-cond",
- "regex",
- "regex-syntax",
- "serde",
- "serde_json",
- "spm_precompiled",
- "thiserror 2.0.21",
- "unicode-normalization-alignments",
- "unicode-segmentation",
- "unicode_categories",
-]
-
-[[package]]
-name = "tokenizers"
-version = "0.23.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7afbf6e88718afcc138bad01d6ccc3051dbbc3b2ce9793d8b8a3aeb610969cfc"
-dependencies = [
- "ahash",
- "compact_str",
- "daachorse",
  "dary_heap",
  "derive_builder",
  "esaxx-rs",

@@ -14,12 +14,17 @@ export const requestId = (): string => `<input type="hidden" name="requestId" va
 const periods: Array<[T.Period, string]> = [["week", "1 week (7 days)"], ["day", "1 day"], ["month", "1 month (30 days)"], ["year", "1 year (365 days)"], ["unlimited", "Unlimited (100 years)"]];
 export const periodPicker = (): string => select("period", "Access lifetime", periods);
 export function period(data: FormData): T.Period { const value = text(data, "period"); if (!periods.some(([id]) => id === value)) throw new Error("Choose a fixed period"); return value as T.Period; }
-export function targetFields(access: T.AccessView[], policies: T.TrustRecord[]): string {
-  return select("funding", "Funding", [["authorized","Imported access"],["paid","Paid pool"]]) + select("accessId", "Imported access", access.map(a=>[a.id,`${a.label || a.id} · expires ${new Date(a.expires).toLocaleString()}`])) + field("allowance","Allowance ID (from imported access)") + field("resource","Resource name") + field("poolId","Paid pool name","","text",false) + field("provider","Paid provider address (ENROLLMENT_ID@NODE_ID)","","text",false) + field("service","Paid service","","text",false) + field("method","Paid method","","text",false) + select("trustPolicy","Approved provider policy",policies.map(p=>[p.id,`${p.id} · ${p.assurance}`]));
+const assurances: Array<[T.RequiredAssurance, string]> = [["producer-signed", "Producer signed"], ["apple-app-attest", "Apple App Attest"]];
+function assurance(data: FormData): T.RequiredAssurance {
+  const selected = assurances.find(([value]) => value === text(data, "assurance"));
+  if (!selected) throw new Error("Choose the required provider assurance");
+  return selected[0];
 }
-export function client(data: FormData): T.WorkClientConfig {
-  const target:T.WorkTarget = text(data,"funding")==="paid" ? {funding:"paid",poolId:text(data,"poolId"),provider:text(data,"provider"),service:text(data,"service"),method:text(data,"method")} : {funding:"authorized",accessId:text(data,"accessId"),allowance:text(data,"allowance"),resource:text(data,"resource")};
-  return {target,trustPolicy:text(data,"trustPolicy")};
+export function targetFields(access: T.AccessView[]): string {
+  return select("funding", "Funding", [["authorized","Imported access"],["paid","Paid pool"]]) + select("accessId", "Imported access", access.map(a=>[a.id,`${a.label || a.id} · expires ${new Date(a.expires).toLocaleString()}`])) + field("allowance","Allowance ID (from imported access)") + field("resource","Resource name") + field("poolId","Paid pool name","","text",false) + field("provider","Paid provider address (ENROLLMENT_ID@NODE_ID)","","text",false) + field("service","Paid service","","text",false) + field("method","Paid method","","text",false) + select("assurance","Required assurance",assurances);
+}
+export function client(data: FormData): T.WorkTarget {
+  return text(data,"funding")==="paid" ? {funding:"paid",poolId:text(data,"poolId"),provider:text(data,"provider"),service:text(data,"service"),method:text(data,"method")} : {funding:"authorized",accessId:text(data,"accessId"),allowance:text(data,"allowance"),resource:text(data,"resource"),assurance:assurance(data)};
 }
 export async function approve(summary: string, passkey = true): Promise<boolean> {
   const dialog=document.createElement("dialog"); dialog.innerHTML=`<form method="dialog"><h2>Owner approval</h2><p></p><button value="cancel">Cancel</button><button value="approve">${passkey?"Continue to passkey":"Apply changes"}</button></form>`;
@@ -48,11 +53,11 @@ export function paidPolicy(data:FormData):T.PaidPolicyInput {
   return {...clientPolicy(data),computeCreditLimit:number(data,"computeCreditLimit"),deliveryCreditLimit:number(data,"deliveryCreditLimit"),dispatchBlocks:number(data,"dispatchBlocks"),deliveryBlocks:number(data,"deliveryBlocks"),oracleBlocks:number(data,"oracleBlocks"),jobsPerChannel:number(data,"jobsPerChannel"),omissionBond:number(data,"omissionBond"),maxStakePerClient:number(data,"maxStakePerClient"),maxOpenOffers:number(data,"maxOpenOffers"),bondLifetimeBlocks:number(data,"bondLifetimeBlocks"),redelegatePayout:checked(data,"redelegatePayout"),limits:{maxRequestBodyBytes:number(data,"maxRequestBodyBytes"),maxOutputEvents:number(data,"maxOutputEvents"),maxOutputBytes:number(data,"maxOutputBytes"),maxSpoolBytes:number(data,"maxSpoolBytes"),maxEncodedResultFrame:number(data,"maxEncodedResultFrame"),maxEncodedPreparedInput:number(data,"maxEncodedPreparedInput"),executionTimeoutMs:number(data,"executionTimeoutMs")}};
 }
 export function paidFields():string {
-  return `<details><summary>Native Run providers and chain settings</summary><form id="paid-pool">`+field("id","Pool name")+field("provider","Provider address (ENROLLMENT_ID@NODE_ID)")+area("addresses","Provider socket addresses","",false)+field("trustPolicy","Approved trust policy ID")+chainFields()+field("acceptanceBlocks","Acceptance deadline (blocks)","16","number")+field("terminalBlocks","Terminal deadline (blocks)","64","number")+field("paymentBlocks","Payment deadline (blocks)","32","number")+field("timeoutSeconds","Request timeout (seconds)","300","number")+
+  return `<details><summary>Native Run providers and chain settings</summary><form id="paid-pool">`+field("id","Pool name")+field("provider","Provider address (ENROLLMENT_ID@NODE_ID)")+area("addresses","Provider socket addresses","",false)+select("assurance","Required assurance",assurances)+chainFields()+field("acceptanceBlocks","Acceptance deadline (blocks)","16","number")+field("terminalBlocks","Terminal deadline (blocks)","64","number")+field("paymentBlocks","Payment deadline (blocks)","32","number")+field("timeoutSeconds","Request timeout (seconds)","300","number")+
     `<p>The first request asks the owner to approve exact channel funding. Each provider belongs to one pool; keep using that pool for retained work.</p><button>Save paid pool</button></form></details>`;
 }
 export function paidPool(data:FormData):T.PaidPoolInput {
-  return {id:text(data,"id"),providers:[{provider:text(data,"provider"),addresses:lines(data,"addresses"),trustPolicy:text(data,"trustPolicy"),acceptanceBlocks:number(data,"acceptanceBlocks"),terminalBlocks:number(data,"terminalBlocks"),paymentBlocks:number(data,"paymentBlocks"),timeoutSeconds:number(data,"timeoutSeconds"),policy:clientPolicy(data)}]};
+  return {id:text(data,"id"),providers:[{provider:text(data,"provider"),addresses:lines(data,"addresses"),assurance:assurance(data),acceptanceBlocks:number(data,"acceptanceBlocks"),terminalBlocks:number(data,"terminalBlocks"),paymentBlocks:number(data,"paymentBlocks"),timeoutSeconds:number(data,"timeoutSeconds"),policy:clientPolicy(data)}]};
 }
 export function paidServeFields():string {
   return `<h2>Paid Serve</h2><p>Start Serve with the matching Fetch resource, then approve its standing paid policy. The node automatically offers each client a bond within these limits. Fund the provider with owner-owned coins delegated to this node; each selected stake coin must fit the per-client cap. Gateway jobs need more than 3,900 blocks remaining on a bond.</p><form id="paid-serve">${paidPolicyFields()}<button>Approve standing paid policy</button></form>`;

@@ -244,6 +244,14 @@ struct AdminPrepared {
     intent: hellas_auth::Digest,
     issue: PreparedIssue,
 }
+pub(crate) fn decode_node_key(text: &str) -> anyhow::Result<NodeKey> {
+    let mut bytes = [0; 33];
+    hex::decode_to_slice(text, &mut bytes)?;
+    Ok(NodeKey::from_public_key(
+        hellas_auth::PublicKey::Secp256k1(bytes),
+    )?)
+}
+
 pub async fn issue_admin(
     local: &crate::control::LocalNode,
     mut input: crate::dto::AdminAccessInput,
@@ -253,9 +261,7 @@ pub async fn issue_admin(
         !input.label.trim().is_empty() && input.label.len() <= 64,
         "name the CLI device"
     );
-    let holder = NodeKey::from_public_key(hellas_auth::PublicKey::Secp256k1(crate::trust::fixed(
-        &input.holder,
-    )?))?;
+    let holder = decode_node_key(&input.holder)?;
     let path = local
         .directory
         .join("admin-access")

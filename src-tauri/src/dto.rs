@@ -64,6 +64,7 @@ pub enum WorkTarget {
         access_id: String,
         allowance: String,
         resource: String,
+        assurance: RequiredAssurance,
     },
     Paid {
         pool_id: String,
@@ -76,18 +77,10 @@ pub enum WorkTarget {
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WorkClientConfig {
-    pub target: WorkTarget,
-    pub trust_policy: String,
-}
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "desktop", derive(TS))]
-#[cfg_attr(feature = "desktop", ts(export))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunRequest {
     pub kind: RunKind,
     pub input: String,
-    pub client: WorkClientConfig,
+    pub client: WorkTarget,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
@@ -121,29 +114,22 @@ pub enum ExecutionEvent {
     Failed { run_id: String, message: String },
     Cancelled { run_id: String },
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TrustInput {
-    pub id: String,
-    pub expected_revision: u64,
-    pub genesis: String,
-    pub apple: bool,
-    pub app_id: String,
-    pub cd_hashes: Vec<String>,
-    pub reason: String,
+#[serde(rename_all = "kebab-case")]
+pub enum RequiredAssurance {
+    ProducerSigned,
+    AppleAppAttest,
 }
-#[derive(Clone, Debug, Serialize)]
-#[cfg_attr(feature = "desktop", derive(TS))]
-#[cfg_attr(feature = "desktop", ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct TrustRecord {
-    pub id: String,
-    pub revision: u64,
-    pub genesis: String,
-    pub assurance: String,
-    pub source: String,
+
+impl From<RequiredAssurance> for hellas_rpc::Assurance {
+    fn from(value: RequiredAssurance) -> Self {
+        match value {
+            RequiredAssurance::ProducerSigned => Self::ProducerSigned,
+            RequiredAssurance::AppleAppAttest => Self::AppleAppAttest,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -368,7 +354,7 @@ pub struct PaidClientPolicyInput {
 pub struct PaidProviderInput {
     pub provider: String,
     pub addresses: Vec<String>,
-    pub trust_policy: String,
+    pub assurance: RequiredAssurance,
     pub acceptance_blocks: u64,
     pub terminal_blocks: u64,
     pub payment_blocks: u64,
@@ -399,7 +385,7 @@ pub struct HttpRouteInput {
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GatewayConfig {
-    pub client: WorkClientConfig,
+    pub client: WorkTarget,
     pub http_routes: Vec<HttpRouteInput>,
     pub port: Option<u16>,
     pub zdr: bool,

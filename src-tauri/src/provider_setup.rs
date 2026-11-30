@@ -132,6 +132,7 @@ pub fn change(document: &mut Document, change: ProviderChange) -> anyhow::Result
                 method,
                 Upstream::Http {
                     allowed_hosts: hosts,
+                    plain_http_hosts: vec![],
                     allow_private_addresses,
                     credentials: keys
                         .into_iter()

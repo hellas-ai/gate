@@ -77,7 +77,7 @@ test("Gateway renders issued and pending keys with recovery actions", async () =
         if (command === "get_status") return {
           identity: { initialized: true }, provider: { state: "stopped" }, gateway: { state: "stopped" },
         };
-        if (command === "list_access" || command === "list_trust") return [];
+        if (command === "list_access") return [];
         if (command === "list_gateway_keys") return [
           { id: "ab".repeat(16), label: "Issued tool", expires: 2000000000000, state: "active" },
           { id: "cd".repeat(16), label: "Pending tool", expires: 2000000000000, state: "pending" },

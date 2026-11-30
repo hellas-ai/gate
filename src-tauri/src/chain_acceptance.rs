@@ -257,7 +257,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         providers: vec![PaidProviderInput {
             provider: alice.status().await.unwrap().identity.provider_address,
             addresses,
-            trust_policy: request.client.trust_policy.clone(),
+            assurance: RequiredAssurance::ProducerSigned,
             acceptance_blocks: 256,
             terminal_blocks: 1024,
             payment_blocks: 512,
@@ -266,7 +266,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         }],
     };
     bob.save_paid_pool(pool.clone()).await.unwrap();
-    request.client.target = WorkTarget::Paid {
+    request.client = WorkTarget::Paid {
         pool_id: "real".into(),
         provider: pool.providers[0].provider.clone(),
         service: policy.service.clone(),
@@ -285,39 +285,9 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         .unwrap()
         .unwrap()
         .owned_coins(BOB.key());
-    // A concurrent approval replacement cannot relabel the captured quote trust.
-    let old = trust::list(b.path())
-        .unwrap()
-        .into_iter()
-        .find(|record| record.id == request.client.trust_policy)
-        .unwrap();
-    let first = sealing_while(&mut devnet, bl.clients.target(&bl, &request.client))
-        .await
-        .unwrap();
-    let replacement = |revision, genesis: String| TrustInput {
-        id: old.id.clone(),
-        expected_revision: revision,
-        genesis,
-        apple: false,
-        app_id: String::new(),
-        cd_hashes: vec![],
-        reason: "Independent replacement during quote".into(),
-    };
-    trust::approve(b.path(), replacement(old.revision, hex::encode([246; 32]))).unwrap();
-    let refusal = bl.clients.target(&bl, &request.client).await.err().unwrap();
-    assert!(
-        refusal.to_string().contains("different enrollment"),
-        "{refusal:#}"
-    );
-    trust::approve(b.path(), replacement(old.revision + 1, old.genesis.clone())).unwrap();
     let target = sealing_while(&mut devnet, bl.clients.target(&bl, &request.client))
         .await
         .unwrap();
-    assert!(
-        !Arc::ptr_eq(&first, &target),
-        "a new approval must reopen the pool"
-    );
-    drop(first);
     let config = crate::paid::config(&snapshot.input.policy.chain, b.path()).unwrap();
     let discovery = hellas_channel::work_store::discover_setups(
         &config.chain.client_journals(&snapshot.input.provider),
@@ -414,7 +384,6 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             .is_err(),
         "Configure must retire the previous target"
     );
-    assert!(!Arc::ptr_eq(&target, &replacement));
     let hellas_sdk::BackendState::Paid(paid) =
         &replacement.backend.backend(&replacement.id).unwrap().state
     else {

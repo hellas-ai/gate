@@ -28,7 +28,7 @@ fn http_route(route: &HttpRouteInput) -> hellas_gateway::HttpRoute {
         path: route.path.clone(),
         method: route.method.clone(),
         url: route.url.clone(),
-        tls: hellas_rpc::http_fetch::HttpTls {
+        tls: Some(hellas_rpc::http_fetch::HttpTls {
             roots: if route.tls_roots.is_empty() {
                 hellas_rpc::http_fetch::HttpTrustRoots::WebPki
             } else {
@@ -37,7 +37,7 @@ fn http_route(route: &HttpRouteInput) -> hellas_gateway::HttpRoute {
                 }
             },
             spki_sha256: vec![],
-        },
+        }),
         headers: vec![],
         max_response_bytes: route.max_response_bytes,
         models: None,
@@ -433,6 +433,7 @@ pub async fn configure(
                                 [127, 0, 0, 1],
                                 config.port.unwrap_or(0),
                             )),
+                            require_auth: true,
                             zdr: config.zdr,
                         },
                     );

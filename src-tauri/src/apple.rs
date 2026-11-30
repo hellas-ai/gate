@@ -207,8 +207,7 @@ unsafe extern "C" {
 mod hardware_tests {
     use super::AppleAppAttestRoot;
     use hellas_attestation::{
-        AnchorTime, ApplePolicy, RootProver, apple_app_attest_root_ca, apple_app_id_hash,
-        apple_client_data_hash, register_apple, verify_apple_assertion,
+        AnchorTime, ApplePolicy, RootProver, apple_app_attest_root_ca, apple_client_data_hash,
     };
     use std::io::Read as _;
 
@@ -216,12 +215,8 @@ mod hardware_tests {
     #[ignore = "requires a provisioned macOS 27 Full Security bundle and live Apple hardware"]
     async fn provisioned_apple_root_verifies_live_assertions_after_reload() {
         let app_id = std::env::var("HELLAS_GATE_TEST_APP_ID").expect("set the exact signed App ID");
-        let cd_hash: [u8; 32] = hex::decode(
-            std::env::var("HELLAS_GATE_TEST_CDHASH").expect("set CandidateCDHashFull sha256"),
-        )
-        .unwrap()
-        .try_into()
-        .expect("full SHA-256 CDHash must be 32 bytes");
+        let cd_hash =
+            std::env::var("HELLAS_GATE_TEST_CDHASH").expect("set CandidateCDHashFull sha256");
         let mut nonce = [0; 32];
         std::fs::File::open("/dev/urandom")
             .unwrap()
@@ -232,29 +227,22 @@ mod hardware_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
-        let registered = register_apple(
-            &credential,
-            apple_app_id_hash(&app_id),
-            apple_app_attest_root_ca(),
-            AnchorTime(now),
+        let policy = ApplePolicy::new(
+            [app_id.parse().unwrap()].into(),
+            Some([cd_hash.parse().unwrap()].into()),
         )
         .unwrap();
-        let policy = ApplePolicy {
-            expected_rp_id_hash: apple_app_id_hash(&app_id),
-            allowed_cd_hashes: vec![cd_hash],
-        };
+        let registered = policy
+            .register(&credential, apple_app_attest_root_ca(), AnchorTime(now))
+            .unwrap();
         let hellas_rpc::RootProof::AppleAppAttest(first) =
             root.prove_statement(&nonce).await.unwrap()
         else {
             panic!("hardware root returned a software proof");
         };
-        let first = verify_apple_assertion(
-            &first,
-            &apple_client_data_hash(&nonce),
-            &registered,
-            &policy,
-        )
-        .unwrap();
+        let first = policy
+            .verify_assertion(&first, &apple_client_data_hash(&nonce), &registered)
+            .unwrap();
         // Reconstruct using the same hardware key identifier, as persisted
         // provider identity loading does; no private key leaves DeviceCheck.
         let reloaded = AppleAppAttestRoot::load(root.key().to_owned());
@@ -268,16 +256,19 @@ mod hardware_tests {
         else {
             panic!("reloaded hardware root returned a software proof");
         };
-        let second =
-            verify_apple_assertion(&assertion, binding.as_bytes(), &registered, &policy).unwrap();
+        let second = policy
+            .verify_assertion(&assertion, binding.as_bytes(), &registered)
+            .unwrap();
         assert!(second.counter > first.counter);
         nonce[0] ^= 1;
-        assert!(verify_apple_assertion(&assertion, &nonce, &registered, &policy).is_err());
+        assert!(
+            policy
+                .verify_assertion(&assertion, &nonce, &registered)
+                .is_err()
+        );
         println!(
-            "Apple root chain OK; App ID={app_id}; CDHash={}; live challenge verified; counter {} -> {}",
-            hex::encode(cd_hash),
-            first.counter,
-            second.counter
+            "Apple root chain OK; App ID={app_id}; CDHash={cd_hash}; live challenge verified; counter {} -> {}",
+            first.counter, second.counter
         );
     }
 }

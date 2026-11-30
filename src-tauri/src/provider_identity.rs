@@ -157,10 +157,8 @@ impl ProviderIdentity {
             let validation_time = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_secs();
-            let identity = hellas_attestation::apple_credential_identity(&credential.attestation)?;
             let registered = hellas_attestation::register_apple(
                 &credential,
-                identity.rp_id_hash,
                 hellas_attestation::apple_app_attest_root_ca(),
                 hellas_attestation::AnchorTime(validation_time),
             )?;

@@ -1,4 +1,4 @@
-use crate::{clients::Clients, contacts, dto::*, state::AppState, trust, vault::Vault};
+use crate::{clients::Clients, contacts, dto::*, state::AppState, vault::Vault};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::TryStreamExt;
 use std::sync::{
@@ -201,34 +201,12 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
         .await
         .unwrap();
     drop(recipient);
-    trust::approve(
-        b.path(),
-        TrustInput {
-            id: "alice".into(),
-            expected_revision: 0,
-            genesis: local
-                .coordinator
-                .provider()
-                .await
-                .unwrap()
-                .unwrap()
-                .content_id()
-                .to_string(),
-            apple: false,
-            app_id: String::new(),
-            cd_hashes: vec![],
-            reason: "Independent local fixture pin".into(),
-        },
-    )
-    .unwrap();
     let config = GatewayConfig {
-        client: WorkClientConfig {
-            target: WorkTarget::Authorized {
-                access_id: access.id,
-                allowance: shared.allowances[0].clone(),
-                resource: "responses".into(),
-            },
-            trust_policy: "alice".into(),
+        client: WorkTarget::Authorized {
+            access_id: access.id,
+            allowance: shared.allowances[0].clone(),
+            resource: "responses".into(),
+            assurance: RequiredAssurance::ProducerSigned,
         },
         http_routes: vec![],
         port: Some(0),
@@ -523,7 +501,7 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
     alice.shutdown().await.unwrap();
 }
 
-// Real provider, contact handoff, SDK-issued grant and approved trust for client regressions.
+// Real provider, contact handoff, SDK-issued grant for client regressions.
 async fn grant_https(
     provider: &AppState,
     recipient: &AppState,
@@ -594,27 +572,6 @@ async fn grant_https(
         .import_access(&provider.export_access(&shared.id).await.unwrap())
         .await
         .unwrap();
-    let local = provider.local().await.unwrap();
-    trust::approve(
-        &recipient.directory,
-        TrustInput {
-            id: label.into(),
-            expected_revision: 0,
-            genesis: local
-                .coordinator
-                .provider()
-                .await
-                .unwrap()
-                .unwrap()
-                .content_id()
-                .to_string(),
-            apple: false,
-            app_id: String::new(),
-            cd_hashes: vec![],
-            reason: "Independent fixture provider pin".into(),
-        },
-    )
-    .unwrap();
     (
         RunRequest {
             kind: RunKind::Fetch,
@@ -623,22 +580,20 @@ async fn grant_https(
                 method: "GET".into(),
                 headers: vec![],
                 body_base64: String::new(),
-                tls: hellas_rpc::http_fetch::HttpTls {
+                tls: Some(hellas_rpc::http_fetch::HttpTls {
                     roots: hellas_rpc::http_fetch::HttpTrustRoots::Certificates {
                         der_base64: vec![upstream.root.clone()],
                     },
                     spki_sha256: vec![],
-                },
+                }),
                 max_response_bytes: 4096,
             })
             .unwrap(),
-            client: WorkClientConfig {
-                target: WorkTarget::Authorized {
-                    access_id: access.id,
-                    allowance: shared.allowances[0].clone(),
-                    resource: "page".into(),
-                },
-                trust_policy: label.into(),
+            client: WorkTarget::Authorized {
+                access_id: access.id,
+                allowance: shared.allowances[0].clone(),
+                resource: "page".into(),
+                assurance: RequiredAssurance::ProducerSigned,
             },
         },
         shared,
@@ -651,110 +606,6 @@ fn finished(events: &[hellas_gateway::WorkEvent<hellas_rpc::output::OutputEvent>
             hellas_gateway::WorkEvent::Output(hellas_rpc::output::OutputEvent::Finished { .. })
         )
     })
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn real_authorized_trust_revision_and_policy_switch_reuse_one_journal_and_quota() {
-    use hellas_gateway::WorkExecutionBackend as _;
-    let upstream = Upstream::start().await;
-    let a = tempfile::tempdir().unwrap();
-    let b = tempfile::tempdir().unwrap();
-    let sa = tempfile::tempdir().unwrap();
-    let sb = tempfile::tempdir().unwrap();
-    let alice = AppState::with_vault(a.path(), Vault::fixture(sa.path()))
-        .await
-        .unwrap();
-    let bob = AppState::with_vault(b.path(), Vault::fixture(sb.path()))
-        .await
-        .unwrap();
-    alice.initialize_software("Alice".into()).await.unwrap();
-    bob.initialize_software("Bob".into()).await.unwrap();
-    let (mut request, _shared) = grant_https(&alice, &bob, &upstream, "alice", 70).await;
-    let recipient = bob.local().await.unwrap();
-    let original = recipient
-        .clients
-        .target(&recipient, &request.client)
-        .await
-        .unwrap();
-    assert_eq!(upstream.calls.load(Ordering::SeqCst), 0);
-    assert!(finished(
-        &execute(&recipient.clients, &recipient, &request)
-            .await
-            .unwrap()
-    ));
-    let root = b
-        .path()
-        .join("grants")
-        .join(format!(
-            "p256-{}",
-            hex::encode(recipient.identity.public.owner.as_bytes())
-        ))
-        .join("channels");
-    let channels = || {
-        std::fs::read_dir(&root)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect::<std::collections::BTreeSet<_>>()
-    };
-    let before = channels();
-    assert_eq!(before.len(), 1);
-    let approval = trust::list(b.path()).unwrap().pop().unwrap();
-    let revise = |id, revision| TrustInput {
-        id,
-        expected_revision: revision,
-        genesis: approval.genesis.clone(),
-        apple: false,
-        app_id: String::new(),
-        cd_hashes: vec![],
-        reason: "Independently rechecked same pins".into(),
-    };
-    trust::approve(b.path(), revise("alice".into(), 1)).unwrap();
-    assert!(finished(
-        &execute(&recipient.clients, &recipient, &request)
-            .await
-            .unwrap()
-    ));
-    assert!(
-        original
-            .backend
-            .fetch(
-                "run",
-                Arc::new(hellas_gateway::jobs::Jobs::default())
-                    .admit(&hellas_gateway::jobs::Request {
-                        origin: hellas_gateway::jobs::Origin::Local,
-                        path: "/run".into(),
-                        method: "POST".into(),
-                    })
-                    .unwrap(),
-                hellas_gateway::WorkFetchRequest {
-                    service: original.service.clone(),
-                    method: original.method.clone(),
-                    body: request.input.as_bytes().to_vec(),
-                }
-            )
-            .is_err(),
-        "a retained old target must not retain an open journal or admit new work"
-    );
-    trust::approve(b.path(), revise("other-policy".into(), 0)).unwrap();
-    request.client.trust_policy = "other-policy".into();
-    assert!(finished(
-        &execute(&recipient.clients, &recipient, &request)
-            .await
-            .unwrap()
-    ));
-    assert_eq!(channels(), before);
-    assert!(
-        execute(&recipient.clients, &recipient, &request)
-            .await
-            .is_err()
-    );
-    assert_eq!(
-        upstream.calls.load(Ordering::SeqCst),
-        3,
-        "trust refresh must preserve the same quota history"
-    );
-    bob.shutdown().await.unwrap();
-    alice.shutdown().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -852,7 +703,7 @@ async fn independent_authorities_with_the_same_credential_id_remain_usable_after
         let encoded = STANDARD.encode(bundle.encode().unwrap());
         let imported = bob.import_access(&encoded).await.unwrap();
         assert_eq!(bob.import_access(&encoded).await.unwrap().id, imported.id);
-        if let WorkTarget::Authorized { access_id, .. } = &mut request.client.target {
+        if let WorkTarget::Authorized { access_id, .. } = &mut request.client {
             *access_id = imported.id.clone();
         }
         bundle.credential = CredentialSecret::from_parts(collision, [99; 32]);
@@ -973,81 +824,6 @@ fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
     }
 }
 
-#[tokio::test]
-async fn paid_apple_approvals_and_journals_bind_the_full_provider_address() {
-    let directory = tempfile::tempdir().unwrap();
-    let secrets = tempfile::tempdir().unwrap();
-    let app = AppState::with_vault(directory.path(), Vault::fixture(secrets.path()))
-        .await
-        .unwrap();
-    app.initialize_software("Owner".into()).await.unwrap();
-    let policy = paid_policy_fixture();
-    let approve = |revision, enrollment| {
-        trust::approve(
-            directory.path(),
-            TrustInput {
-                id: "apple".into(),
-                expected_revision: revision,
-                genesis: hex::encode([enrollment; 32]),
-                apple: true,
-                app_id: "TEAM.test.gate".into(),
-                cd_hashes: vec![hex::encode([7; 32])],
-                reason: "Independent Apple enrollment and software pins".into(),
-            },
-        )
-        .unwrap()
-    };
-    approve(0, 4);
-    let mut pool = PaidPoolInput {
-        id: "apple".into(),
-        providers: vec![PaidProviderInput {
-            provider: paid_address(4, 3),
-            addresses: vec![],
-            trust_policy: "apple".into(),
-            acceptance_blocks: 16,
-            terminal_blocks: 64,
-            payment_blocks: 32,
-            timeout_seconds: 1,
-            policy: client_policy(&policy),
-        }],
-    };
-    crate::paid::pool_snapshot(directory.path(), &pool).unwrap();
-    let original = trust::resolve(directory.path(), "apple").unwrap();
-    let anchor = &original;
-    let config = crate::paid::config(&pool.providers[0].policy.chain, directory.path()).unwrap();
-    let journal = config.chain.client_journals(&pool.providers[0].provider);
-    assert_eq!(
-        anchor.apple_app_attest.as_ref().unwrap().allowed_cd_hashes,
-        vec![[7; 32]]
-    );
-    anchor
-        .apple_app_attest
-        .as_ref()
-        .unwrap()
-        .counter_store
-        .advance(&[9; 33], 10)
-        .unwrap();
-    approve(1, 5);
-    assert!(crate::paid::pool_snapshot(directory.path(), &pool).is_err());
-    pool.providers[0].provider = paid_address(5, 3);
-    crate::paid::pool_snapshot(directory.path(), &pool).unwrap();
-    let replacement = trust::resolve(directory.path(), "apple").unwrap();
-    assert_ne!(
-        journal,
-        config.chain.client_journals(&pool.providers[0].provider)
-    );
-    assert_ne!(original.expected_genesis, replacement.expected_genesis);
-    assert_eq!(
-        replacement
-            .apple_app_attest
-            .unwrap()
-            .counter_store
-            .advance(&[9; 33], 10),
-        Err(hellas_attestation::AttestationError::Counter)
-    );
-    app.shutdown().await.unwrap();
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channels() {
     let directory = tempfile::tempdir().unwrap();
@@ -1073,26 +849,13 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
     let chain_home = directory.path().join("chains");
     let initial_chains = chain_files(&chain_home);
     let policy = paid_policy_fixture();
-    trust::approve(
-        directory.path(),
-        TrustInput {
-            id: "paid-provider".into(),
-            expected_revision: 0,
-            genesis: hex::encode([4; 32]),
-            apple: false,
-            app_id: String::new(),
-            cd_hashes: vec![],
-            reason: "Independent fixture pin".into(),
-        },
-    )
-    .unwrap();
     let provider = paid_address(4, 3);
     let mut pool = PaidPoolInput {
         id: "same-pool".into(),
         providers: vec![PaidProviderInput {
             provider: provider.clone(),
             addresses: vec![],
-            trust_policy: "paid-provider".into(),
+            assurance: RequiredAssurance::ProducerSigned,
             acceptance_blocks: 16,
             terminal_blocks: 64,
             payment_blocks: 32,
@@ -1140,16 +903,7 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
         .unwrap()
         .node
         .to_string();
-    let mut wrong_enrollment = pool.clone();
-    wrong_enrollment.providers[0].provider = paid_address(5, 3);
-    assert!(
-        crate::paid::pool_snapshot(directory.path(), &wrong_enrollment)
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("different enrollment")
-    );
-    for invalid in [zero, duplicate, node_only, wrong_enrollment] {
+    for invalid in [zero, duplicate, node_only] {
         assert!(app.save_paid_pool(invalid).await.is_err());
         assert_eq!(
             std::fs::read(crate::paid::pool_path(directory.path(), &pool.id).unwrap()).unwrap(),
@@ -1542,26 +1296,13 @@ async fn shutdown_closes_opening_for_an_admitted_run_before_paid_target_start() 
     );
     app.initialize_software("Client".into()).await.unwrap();
     let policy = paid_policy_fixture();
-    trust::approve(
-        directory.path(),
-        TrustInput {
-            id: "provider".into(),
-            expected_revision: 0,
-            genesis: hex::encode([4; 32]),
-            apple: false,
-            app_id: String::new(),
-            cd_hashes: vec![],
-            reason: "Independent fixture pin".into(),
-        },
-    )
-    .unwrap();
     let provider = paid_address(4, 3);
     app.save_paid_pool(PaidPoolInput {
         id: "paid".into(),
         providers: vec![PaidProviderInput {
             provider: provider.clone(),
             addresses: vec![],
-            trust_policy: "provider".into(),
+            assurance: RequiredAssurance::ProducerSigned,
             acceptance_blocks: 16,
             terminal_blocks: 64,
             payment_blocks: 32,
@@ -1578,14 +1319,11 @@ async fn shutdown_closes_opening_for_an_admitted_run_before_paid_target_start() 
             .into_iter()
             .map(char::from)
             .collect(),
-        client: WorkClientConfig {
-            target: WorkTarget::Paid {
-                pool_id: "paid".into(),
-                provider,
-                service: "openai".into(),
-                method: "responses".into(),
-            },
-            trust_policy: "provider".into(),
+        client: WorkTarget::Paid {
+            pool_id: "paid".into(),
+            provider,
+            service: "openai".into(),
+            method: "responses".into(),
         },
     };
     let local = app.local().await.unwrap();
