@@ -6,7 +6,9 @@ use hellas_chain::{
     test_support::devnet::{Devnet, DevnetConfig, GenesisOwner, OwnerKind, run},
 };
 use hellas_gateway::WorkExecutionBackend as _;
-use hellas_sdk::kernel::{CoinId, Key};
+use hellas_sdk::kernel::{
+    BlockHeight, CoinDelegation, CoinId, DepositScope, Key, PayoutDestination, Side,
+};
 use std::time::Duration;
 
 fn policy(devnet: &Devnet) -> PaidPolicyInput {
@@ -18,14 +20,24 @@ fn policy(devnet: &Devnet) -> PaidPolicyInput {
         compute_credit_limit: 40,
         delivery_credit_limit: 40,
         fixed_price: 10,
+        admission_blocks: 16,
         dispatch_blocks: 16,
         delivery_blocks: 16,
-        oracle_blocks: 16,
+        response_blocks: Some(1024),
+        evidence_blocks: None,
+        filing_blocks: Some(16),
+        min_response_wait_ms: 7500,
+        grace_blocks: 16,
         jobs_per_channel: 10,
-        omission_bond: 101,
-        max_stake_per_client: 10000,
+        client_deposit: 0,
+        client_understatement_penalty: 0,
+        client_missed_turn_penalty: 0,
+        provider_deposit: 101,
+        provider_understatement_penalty: 0,
+        provider_violation_penalty: 10,
+        provider_missed_turn_penalty: 0,
         max_open_offers: 2,
-        bond_lifetime_blocks: 10000,
+        channel_lifetime_blocks: 10000,
         redelegate_payout: true,
         limits: paid_limits(),
     }
@@ -82,17 +94,21 @@ async fn delegate(
         config.network(),
         owner,
         &[coin],
-        Some(Key::from_bytes(
-            local
-                .identity
-                .node
-                .node_key()
-                .public_key()
-                .bytes()
-                .try_into()
-                .unwrap(),
-        )),
-        None,
+        CoinDelegation::Scoped(
+            hellas_sdk::kernel::Secp256k1Signer::from_secret_scalar(
+                local.identity.node.node_secret_bytes(),
+            )
+            .unwrap()
+            .party_key(),
+            DepositScope {
+                max_deposit: policy.provider_deposit,
+                max_award: policy.provider_deposit,
+                remainder: PayoutDestination::commitment(None),
+                max_job_price: policy.fixed_price,
+                expiry: BlockHeight::new(2 * policy.channel_lifetime_blocks),
+            },
+        ),
+        Some(policy.provider_deposit),
     )
     .await
     .unwrap();
@@ -170,7 +186,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     const ALICE: GenesisOwner = GenesisOwner {
         kind: OwnerKind::Passkey,
         secret_scalar: [11; 32],
-        balance: 10000,
+        balance: 200,
     };
     const BOB: GenesisOwner = GenesisOwner {
         kind: OwnerKind::Passkey,
@@ -180,7 +196,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     const NATIVE: GenesisOwner = GenesisOwner {
         kind: OwnerKind::Native,
         secret_scalar: [83; 32],
-        balance: 12,
+        balance: 101,
     };
     let mut devnet = Devnet::start(
         runtime,
@@ -230,21 +246,17 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     eprintln!(
         "real-chain fixture: native and passkey owner delegations finalized through the same SDK"
     );
+    let mut deposit_required = policy.clone();
+    deposit_required.client_deposit = 1;
     alice
         .configure_paid_serve(
             revision,
             PaidServeInput {
-                policy: policy.clone(),
+                policy: deposit_required,
             },
         )
         .await
         .unwrap();
-    let approved = al.coordinator.paid_policy().await.unwrap().unwrap();
-    assert_eq!(
-        approved.policy,
-        crate::paid::standing_policy(&policy).unwrap()
-    );
-    assert_eq!(approved.revision.0, 1);
     let addresses = ast
         .bound_addresses
         .iter()
@@ -258,9 +270,6 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             provider: alice.status().await.unwrap().identity.provider_address,
             addresses,
             assurance: RequiredAssurance::ProducerSigned,
-            acceptance_blocks: 256,
-            terminal_blocks: 1024,
-            payment_blocks: 512,
             timeout_seconds: 60,
             policy: client_policy(&policy),
         }],
@@ -285,6 +294,29 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         .unwrap()
         .unwrap()
         .owned_coins(BOB.key());
+    let refusal = sealing_while(&mut devnet, bl.clients.target(&bl, &request.client))
+        .await
+        .err()
+        .expect("the payer refuses a deposit");
+    assert_eq!(
+        refusal.to_string(),
+        "the offer asks this client for a 1 deposit, more than the 0 it allows (--max-deposit). Nothing was paid."
+    );
+    alice
+        .configure_paid_serve(
+            alice.provider_view().await.unwrap().revision,
+            PaidServeInput {
+                policy: policy.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let approved = al.coordinator.paid_policy().await.unwrap().unwrap();
+    assert_eq!(
+        approved.policy,
+        crate::paid::standing_policy(&policy).unwrap()
+    );
+    assert_eq!(approved.revision.0, 2);
     let target = sealing_while(&mut devnet, bl.clients.target(&bl, &request.client))
         .await
         .unwrap();
@@ -422,32 +454,35 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     .await
     .unwrap();
     let descriptor = session.descriptor();
-    let bond = descriptor.bond_edge();
-    let terms = &descriptor.channel().payment_terms().bond_terms;
-    let maker = hellas_sdk::kernel::Secp256k1Signer::from_secret_scalar(
+    let edge = descriptor.channel().edge();
+    let terms = descriptor.channel().payment_terms();
+    let provider = hellas_sdk::kernel::Secp256k1Signer::from_secret_scalar(
         al.identity.node.node_secret_bytes(),
     )
     .unwrap()
     .party_key();
-    assert_eq!(terms.parties.maker().owner(), ALICE.key().into());
-    assert_eq!(terms.parties.maker().signer(), maker);
-    assert_eq!(terms.parties.maker().payout_delegate(), Some(maker));
-    assert_eq!(terms.parties.taker().owner(), BOB.key().into());
+    assert_eq!(terms.parties.get(Side::B).owner(), ALICE.key().into());
+    assert_eq!(terms.parties.get(Side::B).signer(), provider);
     assert_eq!(
-        terms.timeout_outputs.iter().next().unwrap().value(),
-        ALICE.balance
+        terms.parties.get(Side::B).payout_delegation().key(),
+        Some(provider)
     );
-    assert_eq!(descriptor.payment_policy().fixed_price, policy.fixed_price);
+    assert_eq!(terms.parties.get(Side::A).owner(), BOB.key().into());
+    assert_eq!(descriptor.fixed_price(), policy.fixed_price);
     assert_eq!(
-        descriptor.channel().payment_terms().omission_bond,
-        policy.omission_bond
+        terms.side[Side::A.index()].cap,
+        policy.fixed_price * policy.jobs_per_channel
     );
+    assert_eq!(terms.side[Side::B.index()].deposit, policy.provider_deposit);
     let completed_terminal = session
         .with_state(|state| {
             assert_eq!(state.jobs().len(), 0);
             assert_eq!(state.terminals().len(), 1);
-            assert_eq!(state.proposal_nonce_high_water(), 1);
-            assert_eq!(state.ledger().credited_cumulative(), policy.fixed_price);
+            assert_eq!(state.proposal_nonce_high_water(Side::A), 1);
+            assert_eq!(
+                state.ledger(Side::A).credited_cumulative(),
+                policy.fixed_price
+            );
             let terminal = state.terminals().next().unwrap();
             assert!(matches!(
                 terminal.outcome,
@@ -473,16 +508,19 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     .await
     .unwrap();
     assert_eq!(
-        reopened.descriptor().bond_edge(),
-        bond,
+        reopened.descriptor().channel().edge(),
+        edge,
         "retained reopening must not fund a second channel"
     );
     reopened
         .with_state(|state| {
             assert_eq!(state.jobs().len(), 0);
             assert_eq!(state.terminals().len(), 1);
-            assert_eq!(state.proposal_nonce_high_water(), 1);
-            assert_eq!(state.ledger().credited_cumulative(), policy.fixed_price);
+            assert_eq!(state.proposal_nonce_high_water(Side::A), 1);
+            assert_eq!(
+                state.ledger(Side::A).credited_cumulative(),
+                policy.fixed_price
+            );
             assert_eq!(state.terminals().next().unwrap(), &completed_terminal);
         })
         .await

@@ -110,12 +110,13 @@ the native Run pool or daemon listener configuration. The SDK validates the gene
 keeps each chain’s state in its own directory.
 
 Start Serve with a configured Fetch resource, then approve one standing paid
-policy with the owner passkey: price, jobs per channel, per-job limits, maximum
-stake per client, maximum open offers, and bond lifetime. The authority retains
-the approved policy and generates its salt. The node offers clients bonds on
-demand using owner-owned coins already delegated to this provider node; each
-stake coin must fit the configured cap. Stopping Serve stops its Iroh listener,
-including authorized and paid serving; existing channels retain their signed terms.
+policy with the owner passkey. Set the price, jobs per channel, deposits,
+penalties, block windows and per-job limits. The client pays and the provider
+does the work on a single edge. Each side's penalties pay the counterparty.
+A provider posting a deposit needs an owner-delegated coin of the exact amount
+with a deposit scope covering the amount, award, job price and lock height.
+The authority retains the policy and generates its salt. Stopping Serve stops
+the Iroh listener. Existing channels retain their signed terms.
 
 A requester selects an `ENROLLMENT_ID@NODE_ID` provider address (shown in Serve),
 required assurance, named route and price. Quote discovery does not fund a channel. The first accepted request asks
@@ -127,8 +128,11 @@ enrollment and the Apple policy on quote, funding and reconnect, including
 retained channels. Node IDs alone are rejected.
 
 Run declares its selected target through Configure/Watch. HTTP and Run use the
-same channel owner and the timing and limits selected in the paid pool. Paid Serve
-defaults to 10,000 blocks. Clients select a named route and
+same channel owner and payer acceptance limits. The daemon accepts zero client
+deposit, up to 100 jobs of funding at the quoted price, a horizon of up to
+100,000 blocks and a minimum response wait of 7.5 seconds. Its minimum provider
+violation penalty is zero. The pinned daemon applies these limits to every paid
+backend. Paid Serve defaults to a channel lifetime of 10,000 blocks. Clients select a named route and
 HTTP or Responses presentation. The SDK currently prepares the Fetch contract
 from the grant's admitted policy or the paid provider's quoted policy, refusing
 ambiguous admissions. These paths do not independently pin a buyer-named

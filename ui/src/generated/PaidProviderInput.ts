@@ -2,4 +2,4 @@
 import type { PaidClientPolicyInput } from "./PaidClientPolicyInput.ts";
 import type { RequiredAssurance } from "./RequiredAssurance.ts";
 
-export type PaidProviderInput = { provider: string, addresses: Array<string>, assurance: RequiredAssurance, acceptanceBlocks: number, terminalBlocks: number, paymentBlocks: number, timeoutSeconds: number, policy: PaidClientPolicyInput, };
+export type PaidProviderInput = { provider: string, addresses: Array<string>, assurance: RequiredAssurance, timeoutSeconds: number, policy: PaidClientPolicyInput, };

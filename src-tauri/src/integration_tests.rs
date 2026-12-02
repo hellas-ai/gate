@@ -783,14 +783,24 @@ fn paid_policy_fixture() -> PaidPolicyInput {
         compute_credit_limit: 40,
         delivery_credit_limit: 40,
         fixed_price: 10,
+        admission_blocks: 16,
         dispatch_blocks: 1,
         delivery_blocks: 1,
-        oracle_blocks: 1,
+        response_blocks: Some(1024),
+        evidence_blocks: None,
+        filing_blocks: Some(16),
+        min_response_wait_ms: 7500,
+        grace_blocks: 1,
         jobs_per_channel: 10,
-        omission_bond: 101,
-        max_stake_per_client: 10000,
+        client_deposit: 0,
+        client_understatement_penalty: 0,
+        client_missed_turn_penalty: 0,
+        provider_deposit: 101,
+        provider_understatement_penalty: 0,
+        provider_violation_penalty: 10,
+        provider_missed_turn_penalty: 0,
         max_open_offers: 16,
-        bond_lifetime_blocks: 2000,
+        channel_lifetime_blocks: 2000,
         redelegate_payout: true,
         limits: paid_limits(),
     }
@@ -801,22 +811,22 @@ fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
     let input = paid_policy_fixture();
     let policy = crate::paid::standing_policy(&input).unwrap();
     assert_eq!(
-        policy.expected_payment_values.value(),
-        input.fixed_price * input.jobs_per_channel + input.omission_bond
+        policy.offers.a.cap,
+        input.fixed_price * input.jobs_per_channel
     );
+    assert_eq!(policy.offers.b.deposit, input.provider_deposit);
     assert_eq!(
-        policy.expected_payment_values.close_fees(),
-        hellas_chain::domain::KERNEL_FEES
+        policy.offers.b.penalty.violation,
+        input.provider_violation_penalty
     );
-    assert_eq!(policy.expected_payment_values.reserve(), 0);
     let mut collateral = input.clone();
-    collateral.omission_bond = input.jobs_per_channel * input.fixed_price;
+    collateral.provider_violation_penalty = input.provider_deposit + 1;
     let mut offers = input.clone();
     offers.max_open_offers = 0;
     let mut limits = input.clone();
     limits.limits.max_output_events = 0;
     let mut lifetime = input.clone();
-    lifetime.bond_lifetime_blocks = hellas_chain::domain::MAX_EDGE_LIFETIME_BLOCKS + 1;
+    lifetime.channel_lifetime_blocks = hellas_chain::domain::MAX_EDGE_LIFETIME_BLOCKS + 1;
     let mut overflow = input.clone();
     overflow.jobs_per_channel = u64::MAX;
     for invalid in [collateral, offers, limits, lifetime, overflow] {
@@ -856,9 +866,6 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
             provider: provider.clone(),
             addresses: vec![],
             assurance: RequiredAssurance::ProducerSigned,
-            acceptance_blocks: 16,
-            terminal_blocks: 64,
-            payment_blocks: 32,
             timeout_seconds: 1,
             policy: client_policy(&policy),
         }],
@@ -1303,9 +1310,6 @@ async fn shutdown_closes_opening_for_an_admitted_run_before_paid_target_start() 
             provider: provider.clone(),
             addresses: vec![],
             assurance: RequiredAssurance::ProducerSigned,
-            acceptance_blocks: 16,
-            terminal_blocks: 64,
-            payment_blocks: 32,
             timeout_seconds: 1,
             policy: client_policy(&policy),
         }],
