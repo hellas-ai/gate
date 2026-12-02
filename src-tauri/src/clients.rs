@@ -181,9 +181,7 @@ impl Clients {
                             .iter()
                             .map(|address| address.parse())
                             .collect::<Result<_, _>>()?,
-                        acceptance_blocks: selected.acceptance_blocks,
-                        terminal_blocks: selected.terminal_blocks,
-                        payment_blocks: selected.payment_blocks,
+                        acceptance: Box::new(selected.acceptance),
                         timeout_seconds: Some(selected.timeout_seconds),
                         provider: selected.provider,
                         chain: Some(snapshot.profile.to_file()),

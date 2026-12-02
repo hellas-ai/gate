@@ -312,14 +312,24 @@ pub struct PaidPolicyInput {
     pub compute_credit_limit: u64,
     pub delivery_credit_limit: u64,
     pub fixed_price: u64,
+    pub admission_blocks: u64,
     pub dispatch_blocks: u64,
     pub delivery_blocks: u64,
-    pub oracle_blocks: u64,
+    pub grace_blocks: u64,
+    pub response_blocks: Option<u64>,
+    pub filing_blocks: Option<u64>,
+    pub evidence_blocks: Option<u64>,
+    pub min_response_wait_ms: u64,
     pub jobs_per_channel: u64,
-    pub omission_bond: u64,
-    pub max_stake_per_client: u64,
+    pub client_deposit: u64,
+    pub client_understatement_penalty: u64,
+    pub client_missed_turn_penalty: u64,
+    pub provider_deposit: u64,
+    pub provider_understatement_penalty: u64,
+    pub provider_violation_penalty: u64,
+    pub provider_missed_turn_penalty: u64,
     pub max_open_offers: u32,
-    pub bond_lifetime_blocks: u64,
+    pub channel_lifetime_blocks: u64,
     pub redelegate_payout: bool,
     pub limits: PaidFetchLimitsInput,
 }
@@ -347,6 +357,33 @@ pub struct PaidClientPolicyInput {
     pub presentation: FetchPresentation,
     pub fixed_price: u64,
 }
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop", derive(TS))]
+#[cfg_attr(feature = "desktop", ts(export))]
+#[serde(
+    remote = "hellas_sdk::daemon_config::PaidAcceptance",
+    default = "hellas_sdk::daemon_config::PaidAcceptance::default",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+struct PaidAcceptanceInput {
+    max_payment_blocks: std::num::NonZeroU64,
+    max_close_window: u64,
+    max_horizon_blocks: u64,
+    max_funding: Option<u64>,
+    max_deposit: u64,
+    max_miss_penalty: u64,
+    min_filing_blocks: u64,
+    min_response_wait_ms: std::num::NonZeroU64,
+    min_provider_violation_penalty: u64,
+    allow_uncovered_deposit: bool,
+}
+/// The SDK's buyer limits, which a new provider's form starts from.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct PaidAcceptanceDefaults(
+    #[serde(with = "PaidAcceptanceInput")] pub hellas_sdk::daemon_config::PaidAcceptance,
+);
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
@@ -355,9 +392,9 @@ pub struct PaidProviderInput {
     pub provider: String,
     pub addresses: Vec<String>,
     pub assurance: RequiredAssurance,
-    pub acceptance_blocks: u64,
-    pub terminal_blocks: u64,
-    pub payment_blocks: u64,
+    #[serde(default, with = "PaidAcceptanceInput")]
+    #[cfg_attr(feature = "desktop", ts(as = "PaidAcceptanceInput"))]
+    pub acceptance: hellas_sdk::daemon_config::PaidAcceptance,
     pub timeout_seconds: u64,
     pub policy: PaidClientPolicyInput,
 }

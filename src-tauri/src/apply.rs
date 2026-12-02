@@ -21,7 +21,7 @@ enum Step {
     RevokeShare(String),
     RevokeKey(String),
     Quota(QuotaInput),
-    PaidServe(PaidServeInput),
+    PaidServe(Box<PaidServeInput>),
     PaidPool(PaidPoolInput),
     GatewayConfig(GatewayConfig, bool),
     GatewayState(bool),
@@ -193,7 +193,7 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
     steps.extend(document.contacts.into_iter().map(Step::Contact));
     if let Some(input) = document.paid_serve {
         crate::paid::validate_serve(&input)?;
-        steps.push(Step::PaidServe(input));
+        steps.push(Step::PaidServe(Box::new(input)));
     }
     let mut pools = std::collections::BTreeSet::new();
     let mut providers = std::collections::BTreeSet::new();
@@ -287,7 +287,7 @@ pub async fn execute_session(
                     contacts::set_quota(local, session, input).await?;
                 }
                 Step::PaidServe(input) => {
-                    crate::paid::configure_serve(local, session, input).await?;
+                    crate::paid::configure_serve(local, session, *input).await?;
                 }
                 Step::PaidPool(input) => {
                     session

@@ -2,14 +2,17 @@
 use crate::{dto::*, vault};
 use anyhow::{Context, ensure};
 use hellas_channel::model::{
-    paid_policy::{OfferPolicy, PaidPolicy},
-    work::{JobPaymentPolicyV2, PaidChannelPolicyV1},
+    paid_policy::{OfferPolicy, OfferTiming, PaidPolicy},
+    work::PaidChannelPolicy,
 };
 use hellas_rpc::protocol::invocation::{
     Admission, InvocationPolicy, Limits,
     fetch::{FetchAdmission, FetchLimits, FetchRoutePolicy},
 };
-use hellas_sdk::{kernel::EdgeValues, work_config::WorkConfig};
+use hellas_sdk::{
+    kernel::{Penalty, PenaltyRoute, Side, SideTerms},
+    work_config::WorkConfig,
+};
 use std::{path::Path, time::Duration};
 
 pub fn contract(presentation: FetchPresentation) -> anyhow::Result<hellas_rpc::FetchContract> {
@@ -22,23 +25,16 @@ pub fn contract(presentation: FetchPresentation) -> anyhow::Result<hellas_rpc::F
 }
 
 pub fn standing_policy(input: &PaidPolicyInput) -> anyhow::Result<PaidPolicy> {
-    ensure!(
-        input.bond_lifetime_blocks <= hellas_chain::domain::MAX_EDGE_LIFETIME_BLOCKS,
-        "bond lifetime exceeds the chain maximum"
-    );
     let capacity = input
         .fixed_price
         .checked_mul(input.jobs_per_channel)
         .context("paid channel capacity overflow")?;
-    let value = capacity
-        .checked_add(input.omission_bond)
-        .context("paid funding overflow")?;
     let limits = &input.limits;
     let policy = PaidPolicy {
-        channel_policy: PaidChannelPolicyV1 {
-            compute_credit_limit: input.compute_credit_limit,
-            delivery_credit_limit: input.delivery_credit_limit,
-        },
+        channel_policy: PaidChannelPolicy::one_way(
+            input.compute_credit_limit,
+            input.delivery_credit_limit,
+        ),
         invocation_policy: InvocationPolicy {
             admissions: vec![Admission::Fetch {
                 admission: FetchAdmission {
@@ -60,19 +56,49 @@ pub fn standing_policy(input: &PaidPolicyInput) -> anyhow::Result<PaidPolicy> {
                 execution_timeout_ms: limits.execution_timeout_ms,
             },
         },
-        payment_policy: JobPaymentPolicyV2 {
-            fixed_price: input.fixed_price,
-            dispatch_margin_blocks: input.dispatch_blocks,
-            delivery_margin_blocks: input.delivery_blocks,
-            oracle_grace_blocks: input.oracle_blocks,
+        fixed_price: input.fixed_price,
+        timing: OfferTiming {
+            admission: input.admission_blocks,
+            dispatch: input.dispatch_blocks,
+            delivery: input.delivery_blocks,
+            grace: input.grace_blocks,
+            response: input.response_blocks,
+            filing: input.filing_blocks,
+            evidence: input.evidence_blocks,
         },
-        expected_payment_values: EdgeValues::new(value, 0, hellas_chain::domain::KERNEL_FEES),
-        jobs_per_channel: input.jobs_per_channel,
         offers: OfferPolicy {
-            max_stake_per_client: input.max_stake_per_client,
-            bond_lifetime_blocks: input.bond_lifetime_blocks,
+            channel_lifetime_blocks: input.channel_lifetime_blocks,
             max_open_offers: input.max_open_offers,
-            omission_bond: input.omission_bond,
+            min_response_wait_ms: input.min_response_wait_ms,
+            fee_payer: Side::A,
+            a: SideTerms {
+                cap: capacity,
+                deposit: input.client_deposit,
+                penalty: Penalty {
+                    understate: input.client_understatement_penalty,
+                    miss: input.client_missed_turn_penalty,
+                    violation: 0,
+                },
+                route: PenaltyRoute {
+                    award: input.client_deposit,
+                    remainder: None,
+                },
+                job_price_max: 0,
+            },
+            b: SideTerms {
+                cap: 0,
+                deposit: input.provider_deposit,
+                penalty: Penalty {
+                    understate: input.provider_understatement_penalty,
+                    violation: input.provider_violation_penalty,
+                    miss: input.provider_missed_turn_penalty,
+                },
+                route: PenaltyRoute {
+                    award: input.provider_deposit,
+                    remainder: None,
+                },
+                job_price_max: input.fixed_price,
+            },
             redelegate_payout: input.redelegate_payout,
         },
     };
@@ -140,9 +166,6 @@ pub(crate) fn pool_snapshot(
         WorkConfig::validate_profile(&profile)?;
         hellas_sdk::paid_client::validate_terms(
             input.policy.fixed_price,
-            input.acceptance_blocks,
-            input.terminal_blocks,
-            input.payment_blocks,
             Some(Duration::from_secs(input.timeout_seconds)),
         )?;
         let _: Vec<std::net::SocketAddr> = input
@@ -194,6 +217,33 @@ pub fn validate_pool(directory: &Path, input: &PaidPoolInput) -> anyhow::Result<
 pub fn save_pool(directory: &Path, input: PaidPoolInput) -> anyhow::Result<()> {
     validate_pool(directory, &input)?;
     vault::write(&pool_path(directory, &input.id)?, &input)
+}
+
+pub(crate) fn pool(directory: &Path, id: &str) -> anyhow::Result<PaidPoolInput> {
+    Ok(
+        vault::read(&pool_path(directory, id)?)?.unwrap_or_else(|| PaidPoolInput {
+            id: id.to_owned(),
+            providers: vec![],
+        }),
+    )
+}
+
+/// Adds the provider to the pool, or replaces its saved settings.
+pub(crate) fn save_provider(
+    directory: &Path,
+    id: &str,
+    input: PaidProviderInput,
+) -> anyhow::Result<()> {
+    let mut pool = pool(directory, id)?;
+    match pool
+        .providers
+        .iter_mut()
+        .find(|p| p.provider == input.provider)
+    {
+        Some(slot) => *slot = input,
+        None => pool.providers.push(input),
+    }
+    save_pool(directory, pool)
 }
 
 pub fn validate_serve(input: &PaidServeInput) -> anyhow::Result<()> {
