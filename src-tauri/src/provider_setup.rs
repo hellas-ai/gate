@@ -260,11 +260,34 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
             resource.backend == backend,
             "a resource cannot move to another account"
         );
-        resource.kind = kind;
+        edit(&mut resource.kind, kind);
         resources.push(resource);
     }
     document.resources = resources;
     Ok(())
+}
+/// Change only the fields Gate's form shows, so terms set elsewhere survive an edit.
+fn edit(current: &mut DaemonResourceKind, edited: DaemonResourceKind) {
+    match (current, edited) {
+        (
+            DaemonResourceKind::Responses { responses, .. },
+            DaemonResourceKind::Responses {
+                responses: edited, ..
+            },
+        ) => {
+            responses.model = edited.model;
+            responses.max_output_tokens = edited.max_output_tokens;
+        }
+        (DaemonResourceKind::Https { https }, DaemonResourceKind::Https { https: edited }) => {
+            https.origin = edited.origin;
+            https.paths = edited.paths;
+            https.methods = edited.methods;
+            https.account_backed = edited.account_backed;
+            https.max_response_bytes = edited.max_response_bytes;
+            https.tls.roots = edited.tls.roots;
+        }
+        (current, edited) => *current = edited,
+    }
 }
 pub async fn configure(
     session: &Session,
@@ -303,5 +326,69 @@ pub fn enabled(document: &mut Document, enabled: bool) {
             });
     } else {
         document.listeners.remove("work");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_a_resource_keeps_https_terms_the_form_does_not_show() {
+        use hellas_authority::model::grant::resource::{AccountingProfile, PathModelPolicy};
+        let mut document = Document::default();
+        change(
+            &mut document,
+            ProviderChange::Endpoint {
+                service: "proxy".into(),
+                method: "fetch".into(),
+                hosts: vec!["example.org".into()],
+                allow_private_addresses: false,
+                keys: vec![],
+            },
+        )
+        .unwrap();
+        let mut resource = ResourceInput {
+            name: "chat".into(),
+            service: "proxy".into(),
+            method: "fetch".into(),
+            resource: ResourceKind::Https {
+                origin: "https://example.org".into(),
+                paths: vec!["/chat".into()],
+                methods: vec!["POST".into()],
+                account_backed: false,
+                max_response_bytes: 4096,
+                tls_roots: vec![],
+            },
+        };
+        resources(&mut document, vec![resource.clone()]).unwrap();
+        let DaemonResourceKind::Https { https } = &mut document.resources[0].kind else {
+            unreachable!()
+        };
+        https
+            .queries
+            .insert("/chat".into(), vec!["region=eu".into()]);
+        https.tls.spki_sha256 = vec![hex::encode([5; 32])];
+        https.accounting = AccountingProfile::OpenaiChat;
+        https.max_output_tokens = 128;
+        https.model_policy = Some(vec![PathModelPolicy {
+            path: "/chat".into(),
+            models: vec!["chosen".into()],
+        }]);
+        https.validate().unwrap();
+        let mut expected = https.clone();
+        expected.max_response_bytes = 2048;
+        let ResourceKind::Https {
+            max_response_bytes, ..
+        } = &mut resource.resource
+        else {
+            unreachable!()
+        };
+        *max_response_bytes = expected.max_response_bytes;
+        resources(&mut document, vec![resource]).unwrap();
+        let DaemonResourceKind::Https { https } = &document.resources[0].kind else {
+            unreachable!()
+        };
+        assert_eq!(*https, expected);
     }
 }
