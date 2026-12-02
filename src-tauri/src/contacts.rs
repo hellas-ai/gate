@@ -184,40 +184,6 @@ pub fn accesses(directory: &Path) -> anyhow::Result<Vec<AccessView>> {
 pub fn imported(directory: &Path, id: &str) -> anyhow::Result<Imported> {
     vault::read(&named(directory, "access", id)?)?.context("imported access not found")
 }
-fn allowance_id(subject: PrincipalId, resource: &str) -> GrantId {
-    let hash = hellas_auth::hash_tuple(
-        "hellas.gate.allowance.v1",
-        &[subject.as_bytes(), resource.as_bytes()],
-    );
-    let mut bytes = [0; 16];
-    bytes.copy_from_slice(&hash.as_bytes()[..16]);
-    GrantId(bytes)
-}
-async fn budget(session: &control::Session, mut definition: BudgetDef) -> anyhow::Result<()> {
-    match session
-        .work(WorkControlCommand::InspectBudget {
-            node: definition.node,
-        })
-        .await
-    {
-        Ok(WorkControlReply::Budget {
-            definition: old, ..
-        }) => {
-            ensure!(old.parent == definition.parent, "budget ancestry conflict");
-            definition.revision = old.revision;
-            if old == definition {
-                return Ok(());
-            }
-            definition.revision = old.revision.next().context("budget revision overflow")?;
-        }
-        Err(_) => {}
-        _ => anyhow::bail!("invalid budget reply"),
-    }
-    session
-        .work(WorkControlCommand::ConfigureBudget { definition })
-        .await?;
-    Ok(())
-}
 pub async fn share(
     directory: &Path,
     local: &LocalNode,
@@ -259,122 +225,73 @@ pub async fn share_session(
         contact.devices.contains(&holder),
         "confirm this recipient device before sharing"
     );
-    let WorkControlReply::Catalogue(policies) = session.work(WorkControlCommand::Catalogue).await?
-    else {
-        anyhow::bail!("invalid resource catalogue");
-    };
-    let mut selected = BTreeSet::new();
-    let mut allowances = Vec::new();
-    for requested in &input.allowances {
-        let policy = policies
-            .iter()
-            .find(|p| p.name == requested.resource)
-            .context("selected resource has not been configured")?;
-        ensure!(
-            selected.insert(policy.account),
-            "select one allowance per upstream account"
-        );
-        let account = BudgetNode::Account(policy.account);
-        let hash = hellas_auth::hash_tuple("hellas.gate.pool.v1", &[policy.account.0.as_bytes()]);
-        let mut pool_id = [0; 16];
-        pool_id.copy_from_slice(&hash.as_bytes()[..16]);
-        let pool = PoolId(pool_id);
-        let subject = BudgetNode::Subject {
-            pool,
-            subject: contact.card.principal(),
-        };
-        let concurrent =
-            NonZeroU16::new(requested.max_in_flight).context("max in flight must be positive")?;
-        ensure!(
-            requested.requests_per_day > 0,
-            "requests per day must be positive"
-        );
-        for (node, parent, limits, max) in [
-            (
-                BudgetNode::Pool(pool),
-                account,
-                vec![],
-                NonZeroU16::new(128).context("invalid pool capacity")?,
-            ),
-            (
-                subject,
-                BudgetNode::Pool(pool),
-                vec![Limit::new(
+    let resources = input
+        .allowances
+        .into_iter()
+        .map(|allowance| {
+            ensure!(
+                allowance.requests_per_day > 0,
+                "requests per day must be positive"
+            );
+            Ok(hellas_share::ResourceGrant {
+                name: Some(allowance.resource),
+                limits: vec![Limit::new(
                     Meter::Requests,
                     Window::Day,
-                    requested.requests_per_day,
+                    allowance.requests_per_day,
                 )],
-                concurrent,
-            ),
-        ] {
-            budget(
-                session,
-                BudgetDef {
-                    node,
-                    parent: Some(parent),
-                    revision: Revision(1),
-                    limits,
-                    max_in_flight: max,
-                },
-            )
-            .await?;
-        }
-        let id = allowance_id(contact.card.principal(), &requested.resource);
-        let terms = AllowanceTerms {
-            policies: vec![requested.resource.clone()],
-            budget: subject,
-            max_job_millis: NonZeroU64::new(300_000).context("invalid job duration")?,
-            enabled: true,
-            allow_account_backed: true,
-        };
-        let WorkControlReply::Allowances(existing) = session.work(WorkControlCommand::List).await?
-        else {
-            anyhow::bail!("invalid allowance listing");
-        };
-        if let Some(old) = existing.iter().find(|g| g.id == id) {
-            ensure!(
-                old.policies == terms.policies && old.budget == subject,
-                "allowance conflicts with selected upstream"
-            );
-        } else {
-            session
-                .work(WorkControlCommand::Create { id, terms })
-                .await?;
-        }
-        allowances.push(id);
-    }
-    let status = session.status().await?;
-    let now = UnixMillis::now()?;
-    let scope = GrantSpec {
-        authority: local.identity.public.authority,
-        subject: contact.card.principal(),
-        permissions: allowances
-            .iter()
-            .map(|id| {
-                hellas_authority::operations::Operation::named(
-                    hellas_authority::grant_service::WORK_EXECUTE,
-                )?
-                .permission(local.identity.public.authority, Some(*id))
+                max_in_flight: NonZeroU16::new(allowance.max_in_flight)
+                    .context("max in flight must be positive")?,
+                // Pause and resume rewrite the allowance with this same ceiling.
+                max_job: Some(std::time::Duration::from_secs(300)),
             })
-            .collect::<Result<_, _>>()?,
-        not_before: now,
-        expires: input.period.expires(now)?,
-        delegation_depth: 0,
-        issuance: None,
-    };
-    let prepared_path = named(directory, "prepared-issues", &id.to_string())?;
-    let issue = session
+        })
+        .collect::<anyhow::Result<_>>()?;
+    let generation = session.status().await?.generation;
+    let prepared = session
         .track(
-            format!("Prepare credential for share {id}"),
+            format!("Reconcile budgets, allowances and grant for share {id}"),
             false,
-            PreparedIssue::prepare(
-                &prepared_path,
+            hellas_share::prepare_grant(
+                &session.client,
+                GrantId(session.authorization.as_slice().try_into()?),
+                generation,
+                UnixMillis::now()?,
+                hellas_share::FriendGrant {
+                    id: Some(id),
+                    contact: hellas_sdk::contact::Contact {
+                        card: contact.card,
+                        holder,
+                    },
+                    resources,
+                    allow_any_program: false,
+                    lifetime: std::time::Duration::from_millis(input.period.millis()),
+                    label: Some(input.label.clone()),
+                },
+            ),
+        )
+        .await?;
+    let allowances = prepared
+        .bundle
+        .offers
+        .iter()
+        .map(|offer| offer.offer().grant.id)
+        .collect();
+    let issue = PreparedIssue {
+        id,
+        intent,
+        credential: prepared.credential,
+        generation,
+        label: input.label,
+    };
+    session
+        .track(
+            format!("Save share credential {id}"),
+            false,
+            identity::save_credential(
                 &local.vault,
-                (id, intent),
-                scope,
-                CredentialHolder::Node(holder),
-                status.generation,
-                input.label,
+                &PreparedIssue::key(issue.credential.id()),
+                &prepared.bundle.credential,
             ),
         )
         .await?;
@@ -385,7 +302,7 @@ pub async fn share_session(
         holder,
         allowances,
     };
-    // Publish exact prepared IDs before any authority call; retry is a separate reconcile operation.
+    // Publish the exact verifier before issuing its credential.
     session.track_local(format!("Publish share intent {id}"), || {
         vault::write(&path, &shared)
     })?;

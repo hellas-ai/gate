@@ -748,23 +748,22 @@ async fn independent_authorities_with_the_same_credential_id_remain_usable_after
     carol.shutdown().await.unwrap();
 }
 
-fn paid_limits() -> PaidFetchLimitsInput {
-    PaidFetchLimitsInput {
-        max_request_body_bytes: 64 << 10,
-        max_output_events: 4096,
-        max_output_bytes: 4 << 20,
-        max_spool_bytes: 8 << 20,
-        max_encoded_result_frame: 4 << 20,
-        max_encoded_prepared_input: 128 << 10,
-        execution_timeout_ms: 300_000,
-    }
-}
 fn client_policy(policy: &PaidPolicyInput) -> PaidClientPolicyInput {
+    let (service, method, presentation) = match &policy.target {
+        PaidOfferTarget::Http {
+            service, method, ..
+        } => (service.clone(), method.clone(), FetchPresentation::Http),
+        PaidOfferTarget::Responses { .. } => (
+            "openai".into(),
+            "responses".into(),
+            FetchPresentation::Responses,
+        ),
+    };
     PaidClientPolicyInput {
         chain: policy.chain.clone(),
-        service: policy.service.clone(),
-        method: policy.method.clone(),
-        presentation: policy.presentation,
+        service,
+        method,
+        presentation,
         fixed_price: policy.fixed_price,
     }
 }
@@ -777,9 +776,9 @@ fn paid_policy_fixture() -> PaidPolicyInput {
         .unwrap();
     PaidPolicyInput {
         chain: chain_input(&profile),
-        service: "openai".into(),
-        method: "responses".into(),
-        presentation: FetchPresentation::Responses,
+        target: PaidOfferTarget::Responses {
+            resource: "account".into(),
+        },
         compute_credit_limit: 40,
         delivery_credit_limit: 40,
         fixed_price: 10,
@@ -802,14 +801,36 @@ fn paid_policy_fixture() -> PaidPolicyInput {
         max_open_offers: 16,
         channel_lifetime_blocks: 2000,
         redelegate_payout: true,
-        limits: paid_limits(),
     }
 }
 
 #[test]
 fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
     let input = paid_policy_fixture();
-    let policy = crate::paid::standing_policy(&input).unwrap();
+    let mut document = hellas_sdk::daemon_config::Document::default();
+    crate::provider_setup::change(
+        &mut document,
+        ProviderChange::OpenAi {
+            service: "openai".into(),
+            method: "responses".into(),
+            secret: None,
+        },
+    )
+    .unwrap();
+    crate::provider_setup::resources(
+        &mut document,
+        vec![ResourceInput {
+            name: "account".into(),
+            service: "openai".into(),
+            method: "responses".into(),
+            resource: ResourceKind::OpenAi {
+                model: "test-model".into(),
+                max_output_tokens: 128,
+            },
+        }],
+    )
+    .unwrap();
+    let policy = crate::paid::standing_policy(&input, &document).unwrap();
     assert_eq!(
         policy.offers.a.cap,
         input.fixed_price * input.jobs_per_channel
@@ -823,14 +844,16 @@ fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
     collateral.provider_violation_penalty = input.provider_deposit + 1;
     let mut offers = input.clone();
     offers.max_open_offers = 0;
-    let mut limits = input.clone();
-    limits.limits.max_output_events = 0;
+    let mut unknown = input.clone();
+    unknown.target = PaidOfferTarget::Responses {
+        resource: "absent".into(),
+    };
     let mut lifetime = input.clone();
     lifetime.channel_lifetime_blocks = hellas_chain::domain::MAX_EDGE_LIFETIME_BLOCKS + 1;
     let mut overflow = input.clone();
     overflow.jobs_per_channel = u64::MAX;
-    for invalid in [collateral, offers, limits, lifetime, overflow] {
-        assert!(crate::paid::standing_policy(&invalid).is_err());
+    for invalid in [collateral, offers, unknown, lifetime, overflow] {
+        assert!(crate::paid::standing_policy(&invalid, &document).is_err());
     }
 }
 
@@ -1597,7 +1620,7 @@ async fn restricted_session(
     crate::control::Session::new(client, local.authorization())
 }
 #[tokio::test(flavor = "multi_thread")]
-async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly() {
+async fn late_auth_refusal_reports_the_share_uncertain_and_keeps_its_budgets() {
     use hellas_authority::model::grant::admin::{WorkControlCommand, WorkControlReply};
     let upstream = Upstream::start().await;
     let a = tempfile::tempdir().unwrap();
@@ -1650,6 +1673,7 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
         &[
             hellas_authority::node::HOST_STATUS,
             hellas_authority::work_store::grant::WORK_ALLOWANCE_READ,
+            hellas_authority::work_store::grant::WORK_OFFER_EXPORT,
             hellas_authority::work_store::grant::WORK_BUDGET_CONFIGURE,
             hellas_authority::work_store::grant::WORK_ALLOWANCE_CONFIGURE,
             hellas_auth::authority::GRANT_ADMINISTER,
@@ -1660,27 +1684,12 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
         .await
         .unwrap();
     assert!(report.error.is_some());
-    assert!(report.uncertain.is_empty());
-    assert!(report.applied.iter().any(
-        |operation| operation.contains("Work ConfigureBudget") && operation.contains("Subject")
-    ));
+    // hellas-share made several writes before Auth refused the grant.
     assert!(
         report
-            .applied
+            .uncertain
             .iter()
-            .any(|operation| operation.contains("Work Create"))
-    );
-    assert!(
-        report
-            .applied
-            .iter()
-            .any(|operation| operation.contains("Publish share intent"))
-    );
-    assert!(
-        report
-            .unapplied
-            .iter()
-            .any(|operation| operation.contains("Auth grant"))
+            .any(|operation| operation.contains("Reconcile budgets, allowances and grant"))
     );
     assert!(
         report
@@ -1689,28 +1698,23 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
             .any(|operation| operation.starts_with("Finish "))
     );
     assert!(
-        !report.unapplied.iter().any(|operation| operation
-            .starts_with("Issue/reconcile exact share")
-            && !operation.contains(": Auth grant")),
-        "earlier Work commits cannot be reported wholly unapplied"
-    );
-    let saved: contacts::Shared = crate::vault::read(
-        &a.path()
+        !a.path()
             .join("shares")
-            .join(format!("{}.json", input.request_id)),
-    )
-    .unwrap()
-    .unwrap();
+            .join(format!("{}.json", input.request_id))
+            .exists()
+    );
     let owner = local.session(false).await.unwrap();
-    let WorkControlReply::Status { allowance, .. } = owner
-        .work(WorkControlCommand::Inspect {
-            id: saved.allowances[0],
-        })
-        .await
-        .unwrap()
+    let WorkControlReply::Allowances(allowances) =
+        owner.work(WorkControlCommand::List).await.unwrap()
     else {
-        panic!("committed allowance");
+        panic!("committed allowances");
     };
+    let carol_principal = carol.local().await.unwrap().identity.public.owner;
+    let allowance = allowances
+        .into_iter()
+        .find(|allowance| matches!(allowance.budget,
+            hellas_authority::model::grant::budget::BudgetNode::Subject { subject, .. } if subject == carol_principal))
+        .expect("committed allowance for Carol");
     let WorkControlReply::Budget { definition, .. } = owner
         .work(WorkControlCommand::InspectBudget {
             node: allowance.budget,
@@ -1726,7 +1730,9 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
             .session(true)
             .await
             .unwrap()
-            .inspect(hellas_auth::authority::InspectionQuery::Grant { id: saved.issue.id })
+            .inspect(hellas_auth::authority::InspectionQuery::Grant {
+                id: input.request_id.parse().unwrap()
+            })
             .await
             .is_err()
     );

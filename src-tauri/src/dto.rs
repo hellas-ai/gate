@@ -306,9 +306,7 @@ pub enum FetchPresentation {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PaidPolicyInput {
     pub chain: ChainInput,
-    pub service: String,
-    pub method: String,
-    pub presentation: FetchPresentation,
+    pub target: PaidOfferTarget,
     pub compute_credit_limit: u64,
     pub delivery_credit_limit: u64,
     pub fixed_price: u64,
@@ -331,7 +329,20 @@ pub struct PaidPolicyInput {
     pub max_open_offers: u32,
     pub channel_lifetime_blocks: u64,
     pub redelegate_payout: bool,
-    pub limits: PaidFetchLimitsInput,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop", derive(TS))]
+#[cfg_attr(feature = "desktop", ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum PaidOfferTarget {
+    Responses {
+        resource: String,
+    },
+    Http {
+        service: String,
+        method: String,
+        limits: PaidFetchLimitsInput,
+    },
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]

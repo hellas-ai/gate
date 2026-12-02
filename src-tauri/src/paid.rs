@@ -10,52 +10,22 @@ use hellas_rpc::protocol::invocation::{
     fetch::{FetchAdmission, FetchLimits, FetchRoutePolicy},
 };
 use hellas_sdk::{
+    daemon_config::Document,
     kernel::{Penalty, PenaltyRoute, Side, SideTerms},
     work_config::WorkConfig,
 };
 use std::{path::Path, time::Duration};
 
-pub fn contract(presentation: FetchPresentation) -> anyhow::Result<hellas_rpc::FetchContract> {
-    Ok(match presentation {
-        FetchPresentation::Responses => {
-            hellas_adaptors::openai::responses::fetch::responses_contract()?
-        }
-        FetchPresentation::Http => hellas_rpc::FetchContract::http()?,
-    })
-}
-
-pub fn standing_policy(input: &PaidPolicyInput) -> anyhow::Result<PaidPolicy> {
+fn terms(input: &PaidPolicyInput) -> anyhow::Result<hellas_share::PaidTerms> {
     let capacity = input
         .fixed_price
         .checked_mul(input.jobs_per_channel)
         .context("paid channel capacity overflow")?;
-    let limits = &input.limits;
-    let policy = PaidPolicy {
+    Ok(hellas_share::PaidTerms {
         channel_policy: PaidChannelPolicy::one_way(
             input.compute_credit_limit,
             input.delivery_credit_limit,
         ),
-        invocation_policy: InvocationPolicy {
-            admissions: vec![Admission::Fetch {
-                admission: FetchAdmission {
-                    contract: contract(input.presentation)?,
-                    route: FetchRoutePolicy::sealed_route(&input.service, &input.method)?,
-                    limits: FetchLimits {
-                        max_request_body_bytes: limits.max_request_body_bytes,
-                        max_output_events: limits.max_output_events,
-                        max_spool_bytes: limits.max_spool_bytes,
-                        max_encoded_result_frame: limits.max_encoded_result_frame,
-                        max_encoded_prepared_input: limits.max_encoded_prepared_input,
-                    },
-                },
-            }],
-            limits: Limits {
-                max_upload_bytes: u64::from(limits.max_encoded_prepared_input),
-                max_output_bytes: limits.max_output_bytes,
-                max_steps: 1,
-                execution_timeout_ms: limits.execution_timeout_ms,
-            },
-        },
         fixed_price: input.fixed_price,
         timing: OfferTiming {
             admission: input.admission_blocks,
@@ -101,6 +71,63 @@ pub fn standing_policy(input: &PaidPolicyInput) -> anyhow::Result<PaidPolicy> {
             },
             redelegate_payout: input.redelegate_payout,
         },
+    })
+}
+
+/// A Responses offer takes its execution terms from the named shared resource;
+/// an HTTP offer states its own Fetch limits.
+pub fn standing_policy(input: &PaidPolicyInput, document: &Document) -> anyhow::Result<PaidPolicy> {
+    let terms = terms(input)?;
+    let (service, method, limits) = match &input.target {
+        PaidOfferTarget::Responses { resource } => {
+            let resource = document
+                .resources
+                .iter()
+                .find(|r| &r.name == resource)
+                .context("select a configured Responses resource")?;
+            let backend = document
+                .backends
+                .get(&resource.backend)
+                .context("shared resource backend is missing")?;
+            return terms.for_resource(
+                &resource
+                    .fetch_policy(backend)
+                    .map_err(anyhow::Error::from_boxed)?,
+            );
+        }
+        PaidOfferTarget::Http {
+            service,
+            method,
+            limits,
+        } => (service, method, limits),
+    };
+    let policy = PaidPolicy {
+        channel_policy: terms.channel_policy,
+        invocation_policy: InvocationPolicy {
+            admissions: vec![Admission::Fetch {
+                admission: FetchAdmission {
+                    contract: hellas_rpc::FetchContract::http()?,
+                    route: FetchRoutePolicy::sealed_route(service, method)?,
+                    responses: None,
+                    limits: FetchLimits {
+                        max_request_body_bytes: limits.max_request_body_bytes,
+                        max_output_events: limits.max_output_events,
+                        max_spool_bytes: limits.max_spool_bytes,
+                        max_encoded_result_frame: limits.max_encoded_result_frame,
+                        max_encoded_prepared_input: limits.max_encoded_prepared_input,
+                    },
+                },
+            }],
+            limits: Limits {
+                max_upload_bytes: u64::from(limits.max_encoded_prepared_input),
+                max_output_bytes: limits.max_output_bytes,
+                max_steps: 1,
+                execution_timeout_ms: limits.execution_timeout_ms,
+            },
+        },
+        fixed_price: terms.fixed_price,
+        timing: terms.timing,
+        offers: terms.offers,
     };
     policy.check()?;
     Ok(policy)
@@ -246,10 +273,10 @@ pub(crate) fn save_provider(
     save_pool(directory, pool)
 }
 
-pub fn validate_serve(input: &PaidServeInput) -> anyhow::Result<()> {
-    standing_policy(&input.policy)?;
+pub fn validate_serve(input: &PaidServeInput, document: &Document) -> anyhow::Result<PaidPolicy> {
+    let policy = standing_policy(&input.policy, document)?;
     WorkConfig::validate_profile(&profile(&input.policy.chain)?)?;
-    Ok(())
+    Ok(policy)
 }
 
 /// Standing terms are owner-authorized Work policy; listener configuration stays in Configure.
@@ -258,12 +285,13 @@ pub async fn configure_serve(
     session: &crate::control::Session,
     input: PaidServeInput,
 ) -> anyhow::Result<()> {
-    use hellas_auth::authority::Revision;
+    use hellas_auth::authority::{GrantId, Revision};
     use hellas_authority::model::grant::admin::WorkControlCommand;
     use hellas_sdk::daemon_config::Listener;
-    validate_serve(&input)?;
+    let snapshot = session.view().await?;
+    let policy = validate_serve(&input, &snapshot.document)?;
     session
-        .edit(None, |document| {
+        .edit(Some(snapshot.revision.0), |document| {
             let Listener::Iroh { chain, .. } = document
                 .listeners
                 .get_mut("work")
@@ -278,15 +306,35 @@ pub async fn configure_serve(
             Ok(())
         })
         .await?;
-    let policy = standing_policy(&input.policy)?;
     let current = local.coordinator.paid_policy().await?;
-    if current.as_ref().is_none_or(|p| p.policy != policy) {
-        session
-            .work(WorkControlCommand::SetPaidPolicy {
-                expected_revision: current.map_or(Revision(0), |p| p.revision),
-                policy: Box::new(policy),
-            })
-            .await?;
+    if current.as_ref().is_some_and(|p| p.policy == policy) {
+        return Ok(());
+    }
+    let expected_revision = current.map_or(Revision(0), |p| p.revision);
+    match &input.policy.target {
+        PaidOfferTarget::Responses { resource } => {
+            session
+                .track(
+                    format!("Publish paid offer for shared resource {resource}"),
+                    true,
+                    hellas_share::publish_paid(
+                        &session.client,
+                        GrantId(session.authorization.as_slice().try_into()?),
+                        resource,
+                        terms(&input.policy)?,
+                        expected_revision,
+                    ),
+                )
+                .await?;
+        }
+        PaidOfferTarget::Http { .. } => {
+            session
+                .work(WorkControlCommand::SetPaidPolicy {
+                    expected_revision,
+                    policy: Box::new(policy),
+                })
+                .await?;
+        }
     }
     Ok(())
 }

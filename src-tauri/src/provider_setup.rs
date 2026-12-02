@@ -47,6 +47,7 @@ pub fn view_document(document: &Document, revision: u64) -> anyhow::Result<Provi
                         .collect(),
                 ),
                 Upstream::OpenaiResponses { .. } => (vec!["api.openai.com".into()], vec![]),
+                Upstream::ExternalResponses { .. } => (vec![], vec![]),
             };
             Some(UpstreamView {
                 service: service.clone(),
@@ -80,7 +81,7 @@ fn input(document: &Document, resource: &Resource) -> anyhow::Result<ResourceInp
     };
     let kind = match &resource.kind {
         DaemonResourceKind::Model { .. } => anyhow::bail!("Gate edits Fetch resources"),
-        DaemonResourceKind::Responses { responses } => ResourceKind::OpenAi {
+        DaemonResourceKind::Responses { responses, .. } => ResourceKind::OpenAi {
             model: responses.model.clone(),
             max_output_tokens: responses.max_output_tokens,
         },
@@ -211,11 +212,12 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
                 model,
                 max_output_tokens,
             } => DaemonResourceKind::Responses {
-                responses: hellas_authority::model::grant::responses::ResponsesResource {
+                responses: hellas_rpc::protocol::invocation::responses::ResponsesResource {
                     model,
                     max_output_tokens,
                     settings: Default::default(),
                 },
+                limits: Default::default(),
             },
             ResourceKind::Https {
                 origin,

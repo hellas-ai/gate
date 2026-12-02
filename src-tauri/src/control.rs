@@ -64,6 +64,7 @@ impl LocalNode {
             let chain = crate::paid::config(&crate::dto::ChainInput::Devnet, directory)?.chain;
             let core = Core::restore(
                 hellas_sdk::daemon::Options {
+                    open_upstream: None,
                     discovery: !cfg!(test),
                     endpoint: None,
                     remote_control: Default::default(),

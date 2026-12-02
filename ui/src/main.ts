@@ -42,7 +42,7 @@ function serve():string{
   <details><summary>OpenAI Responses backend</summary><form id="openai-backend">${field("service","Service","openai")}${field("method","Method","responses")}${field("secret","API key (leave empty to keep the current key)","","password",false)}<button>Approve backend</button></form></details>
   <details><summary>Add or change HTTP backend</summary><form id="endpoint">${field("service","Service")}${field("method","Method")}${area("hosts","Exact allowed DNS hosts") }<label><input name="private" type="checkbox">Explicitly permit private network addresses</label>${area("keys","Credential scopes (JSON array)","[]")}<p>Each scope has origins, paths, methods, header and secret. Supply the full header value, including Bearer when needed. Scopes must not overlap. This replaces the backend’s scopes; supply every secret when changing its settings. Keys are write-only.</p><button>Approve endpoint</button></form></details>
   <details open><summary>Configure resource</summary><form id="resource">${field("name","Resource name")}${field("service","Configured service")}${field("method","Configured method")}${select("kind","Provider settings",[["https","HTTPS"],["openAi","OpenAI Responses"]])}${field("model","OpenAI model","","text",false)}${field("tokens","Maximum output tokens","1024","number")}${field("origin","HTTPS origin","","text",false)}<label><input name="accountBacked" type="checkbox">This resource uses a provider account</label>${area("paths","HTTPS paths","/",false)}${field("methods","HTTPS methods","GET")}${field("bytes","Maximum response bytes","1048576","number")}${area("tlsRoots","Optional HTTPS trust roots (base64 DER, one per line)","",false)}<button>Activate resource</button></form></details>
-  <h2>Resources</h2>${provider.resources.map(r=>`<p>${e(r.name)} · ${e(r.service)}/${e(r.method)} · ${e(r.resource.kind)}</p>`).join("")}${paidServeFields()}`;
+  <h2>Resources</h2>${provider.resources.map(r=>`<p>${e(r.name)} · ${e(r.service)}/${e(r.method)} · ${e(r.resource.kind)}</p>`).join("")}${paidServeFields(provider.resources)}`;
 }
 function contactsView(contacts:T.ContactView[],shares:T.ShareView[],access:T.AccessView[]):string{
   return `<h1>Contacts and access</h1><form id="contact">${area("card","Signed ContactCard")}${field("holder","Recipient device node key")}${field("label","Local label","","text",false)}<label><input name="confirm" type="checkbox" required>I confirmed this device key with the person whose fingerprint I checked.</label><button>Add verified contact/device</button></form>
@@ -71,6 +71,13 @@ function updateFunding(): void {
   }
 }
 root.addEventListener("change",updateFunding);
+root.addEventListener("change",event=>{
+  const select=event.target;
+  if(!(select instanceof HTMLSelectElement)||select.name!=="offerKind"||!select.form)return;
+  for(const fields of select.form.querySelectorAll<HTMLFieldSetElement>("[data-offer]")){
+    fields.disabled=fields.hidden=fields.dataset.offer!==select.value;
+  }
+});
 root.addEventListener("click",event=>{const button=(event.target as Element).closest<HTMLButtonElement>("button");if(!button)return;if(button.form?.id==="initialize")debug("setupClicked");if(button.dataset.view){view=button.dataset.view as View;void render().catch(error);return;}if(button.dataset.action)void action(button).catch(error);});
 async function action(button:HTMLButtonElement):Promise<void>{
   const action=button.dataset.action;const record=button.dataset.id??"";
@@ -130,7 +137,11 @@ async function submit(form:HTMLFormElement):Promise<void>{
   else if(operation==="listen-port")await api.saveListenPort(number(data,"port")||null);
   else if(operation==="paid-serve"){
     const input=paidServe(data),p=input.policy;
-    if(!await approve(`Approve automatic paid offers for ${p.service}/${p.method}: price ${p.fixedPrice}, ${p.jobsPerChannel} jobs per channel, up to ${p.maxOpenOffers} open offers and a lifetime of ${p.channelLifetimeBlocks} blocks. Client deposit ${p.clientDeposit}, with penalties of ${p.clientUnderstatementPenalty} for understatement and ${p.clientMissedTurnPenalty} for a missed turn. Provider deposit ${p.providerDeposit}, with penalties of ${p.providerUnderstatementPenalty} for understatement, ${p.providerViolationPenalty} for a violation and ${p.providerMissedTurnPenalty} for a missed turn. Penalties pay the counterparty. Returned provider funds ${p.redelegatePayout?"stay delegated":"return undelegated"}. Per job: request ${p.limits.maxRequestBodyBytes} bytes, output ${p.limits.maxOutputBytes} bytes / ${p.limits.maxOutputEvents} events, timeout ${p.limits.executionTimeoutMs} ms. Existing channels retain their signed terms.`))return;
+    const target=p.target;
+    const terms=target.kind==="http"
+      ? `${target.service}/${target.method}, request ${target.limits.maxRequestBodyBytes} bytes, output ${target.limits.maxOutputBytes} bytes / ${target.limits.maxOutputEvents} events, timeout ${target.limits.executionTimeoutMs} ms`
+      : `shared resource ${target.resource}`;
+    if(!await approve(`Approve automatic paid offers for ${terms}: price ${p.fixedPrice}, ${p.jobsPerChannel} jobs per channel, up to ${p.maxOpenOffers} open offers and a lifetime of ${p.channelLifetimeBlocks} blocks. Client deposit ${p.clientDeposit}, with penalties of ${p.clientUnderstatementPenalty} for understatement and ${p.clientMissedTurnPenalty} for a missed turn. Provider deposit ${p.providerDeposit}, with penalties of ${p.providerUnderstatementPenalty} for understatement, ${p.providerViolationPenalty} for a violation and ${p.providerMissedTurnPenalty} for a missed turn. Penalties pay the counterparty. Returned provider funds ${p.redelegatePayout?"stay delegated":"return undelegated"}. Existing channels retain their signed terms.`))return;
     await api.configurePaidServe(provider.revision,input);
   }
   else if(operation==="paid-pool"){

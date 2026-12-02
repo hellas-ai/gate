@@ -186,13 +186,15 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
         provider_setup::enabled(&mut candidate, enabled);
     }
     provider_setup::sync_listener(&mut candidate);
+    if let Some(input) = &document.paid_serve {
+        crate::paid::validate_serve(input, &candidate)?;
+    }
     let mut steps = Vec::new();
     if candidate != snapshot.document {
         steps.push(Step::Configure(candidate));
     }
     steps.extend(document.contacts.into_iter().map(Step::Contact));
     if let Some(input) = document.paid_serve {
-        crate::paid::validate_serve(&input)?;
         steps.push(Step::PaidServe(Box::new(input)));
     }
     let mut pools = std::collections::BTreeSet::new();

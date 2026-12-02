@@ -11,12 +11,25 @@ use hellas_sdk::kernel::{
 };
 use std::time::Duration;
 
+fn paid_limits() -> PaidFetchLimitsInput {
+    PaidFetchLimitsInput {
+        max_request_body_bytes: 64 << 10,
+        max_output_events: 4096,
+        max_output_bytes: 4 << 20,
+        max_spool_bytes: 8 << 20,
+        max_encoded_result_frame: 4 << 20,
+        max_encoded_prepared_input: 128 << 10,
+        execution_timeout_ms: 300_000,
+    }
+}
 fn policy(devnet: &Devnet) -> PaidPolicyInput {
     PaidPolicyInput {
         chain: chain_input(&devnet.profile(0)),
-        service: "web".into(),
-        method: "get".into(),
-        presentation: FetchPresentation::Http,
+        target: PaidOfferTarget::Http {
+            service: "web".into(),
+            method: "get".into(),
+            limits: paid_limits(),
+        },
         compute_credit_limit: 40,
         delivery_credit_limit: 40,
         fixed_price: 10,
@@ -39,7 +52,6 @@ fn policy(devnet: &Devnet) -> PaidPolicyInput {
         max_open_offers: 2,
         channel_lifetime_blocks: 10000,
         redelegate_payout: true,
-        limits: paid_limits(),
     }
 }
 async fn sealing_while<T>(devnet: &mut Devnet, work: impl std::future::Future<Output = T>) -> T {
@@ -240,6 +252,50 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     let upstream = Upstream::start().await;
     let (mut request, _) = grant_https(&alice, &bob, &upstream, "paid", 232).await;
     let revision = alice.provider_view().await.unwrap().revision;
+    let view = alice
+        .configure_provider(
+            revision,
+            ProviderChange::OpenAi {
+                service: "account".into(),
+                method: "responses".into(),
+                secret: Some("unused-fixture-key".into()),
+            },
+        )
+        .await
+        .unwrap();
+    let view = alice
+        .configure_resource(
+            view.revision,
+            ResourceInput {
+                name: "shared-model".into(),
+                service: "account".into(),
+                method: "responses".into(),
+                resource: ResourceKind::OpenAi {
+                    model: "fixture-model".into(),
+                    max_output_tokens: 128,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    let mut shared = policy.clone();
+    shared.target = PaidOfferTarget::Responses {
+        resource: "shared-model".into(),
+    };
+    let revision = alice
+        .configure_paid_serve(view.revision, PaidServeInput { policy: shared })
+        .await
+        .unwrap()
+        .revision;
+    let published = al.coordinator.paid_policy().await.unwrap().unwrap();
+    let [hellas_rpc::protocol::invocation::Admission::Fetch { admission }] =
+        published.policy.invocation_policy.admissions.as_slice()
+    else {
+        panic!("expected one published Responses admission");
+    };
+    let resource = admission.responses.as_ref().unwrap();
+    assert_eq!(resource.terms.model, "fixture-model");
+    assert_eq!(resource.terms.max_output_tokens, 128);
     let deposit_coin = sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, None))).await;
     let native_coin =
         sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, Some(&native)))).await;
@@ -258,9 +314,9 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     let approved = al.coordinator.paid_policy().await.unwrap().unwrap();
     assert_eq!(
         approved.policy,
-        crate::paid::standing_policy(&policy).unwrap()
+        crate::paid::standing_policy(&policy, &al.core().watch().0.document).unwrap()
     );
-    assert_eq!(approved.revision.0, 1);
+    assert_eq!(approved.revision.0, published.revision.0 + 1);
     let addresses = ast
         .bound_addresses
         .iter()
@@ -283,8 +339,8 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     request.client = WorkTarget::Paid {
         pool_id: "real".into(),
         provider: pool.providers[0].provider.clone(),
-        service: policy.service.clone(),
-        method: policy.method.clone(),
+        service: pool.providers[0].policy.service.clone(),
+        method: pool.providers[0].policy.method.clone(),
     };
     let snapshot = crate::paid::pool_snapshot(b.path(), &pool)
         .unwrap()
