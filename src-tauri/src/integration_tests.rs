@@ -965,7 +965,7 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
 }
 
 #[test]
-fn editing_buyer_limits_preserves_other_providers_and_refuses_stale_edits() {
+fn saving_one_provider_keeps_the_rest_of_its_pool() {
     let directory = tempfile::tempdir().unwrap();
     let input = PaidProviderInput {
         provider: paid_address(2, 3),
@@ -977,33 +977,24 @@ fn editing_buyer_limits_preserves_other_providers_and_refuses_stale_edits() {
     };
     let mut other = input.clone();
     other.provider = paid_address(4, 5);
-    let mut stored = serde_json::to_value(PaidPoolInput {
-        id: "pool".into(),
-        providers: vec![input.clone(), other.clone()],
-    })
-    .unwrap();
-    // The first symmetric Gate release saved pools before acceptance was configurable.
-    stored["providers"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("acceptance");
-    crate::vault::write(
-        &crate::paid::pool_path(directory.path(), "pool").unwrap(),
-        &stored,
+    crate::paid::save_pool(
+        directory.path(),
+        PaidPoolInput {
+            id: "pool".into(),
+            providers: vec![input.clone(), other.clone()],
+        },
     )
     .unwrap();
-    let mut edited = input.clone();
+    let mut edited = input;
     edited.acceptance.max_funding = Some(0);
-    crate::paid::save_provider(directory.path(), "pool", edited.clone(), Some(&input)).unwrap();
-    assert!(
-        crate::paid::save_provider(directory.path(), "pool", input.clone(), Some(&input)).is_err()
-    );
-    assert_eq!(
-        crate::paid::pool(directory.path(), "pool")
-            .unwrap()
-            .providers,
-        [edited, other]
-    );
+    crate::paid::save_provider(directory.path(), "pool", edited.clone()).unwrap();
+    let saved = crate::paid::pool(directory.path(), "pool")
+        .unwrap()
+        .providers;
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0].provider, edited.provider);
+    assert_eq!(saved[0].acceptance, edited.acceptance);
+    assert_eq!(saved[1].provider, other.provider);
 }
 
 #[tokio::test(flavor = "multi_thread")]

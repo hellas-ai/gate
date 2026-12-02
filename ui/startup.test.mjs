@@ -78,6 +78,7 @@ test("Gateway renders issued and pending keys with recovery actions", async () =
           identity: { initialized: true }, provider: { state: "stopped" }, gateway: { state: "stopped" },
         };
         if (command === "list_access") return [];
+        if (command === "paid_acceptance_defaults") return { maxPaymentBlocks: 10000, maxCloseWindow: 10000, maxHorizonBlocks: 100000, maxFunding: null, maxDeposit: 0, maxMissPenalty: 0, minFilingBlocks: 0, minResponseWaitMs: 7500, minProviderViolationPenalty: 0, allowUncoveredDeposit: false };
         if (command === "list_gateway_keys") return [
           { id: "ab".repeat(16), label: "Issued tool", expires: 2000000000000, state: "active" },
           { id: "cd".repeat(16), label: "Pending tool", expires: 2000000000000, state: "pending" },

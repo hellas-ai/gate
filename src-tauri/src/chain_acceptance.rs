@@ -240,7 +240,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     let upstream = Upstream::start().await;
     let (mut request, _) = grant_https(&alice, &bob, &upstream, "paid", 232).await;
     let revision = alice.provider_view().await.unwrap().revision;
-    let stake = sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, None))).await;
+    let deposit_coin = sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, None))).await;
     let native_coin =
         sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, Some(&native)))).await;
     eprintln!(
@@ -558,7 +558,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             .unwrap()
             .owned_coins(ALICE.key())
             .iter()
-            .all(|(id, _)| *id != stake)
+            .all(|(id, _)| *id != deposit_coin)
     );
     assert_eq!(
         upstream.calls.load(Ordering::SeqCst),

@@ -228,25 +228,20 @@ pub(crate) fn pool(directory: &Path, id: &str) -> anyhow::Result<PaidPoolInput> 
     )
 }
 
+/// Adds the provider to the pool, or replaces its saved settings.
 pub(crate) fn save_provider(
     directory: &Path,
     id: &str,
     input: PaidProviderInput,
-    expected: Option<&PaidProviderInput>,
 ) -> anyhow::Result<()> {
     let mut pool = pool(directory, id)?;
-    let slot = pool
+    match pool
         .providers
         .iter_mut()
-        .find(|p| p.provider == input.provider);
-    ensure!(
-        slot.as_deref() == expected,
-        "paid provider settings changed; load the saved settings before editing"
-    );
-    if let Some(slot) = slot {
-        *slot = input;
-    } else {
-        pool.providers.push(input);
+        .find(|p| p.provider == input.provider)
+    {
+        Some(slot) => *slot = input,
+        None => pool.providers.push(input),
     }
     save_pool(directory, pool)
 }

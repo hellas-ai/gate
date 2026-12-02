@@ -61,27 +61,27 @@ export function paidPolicy(data:FormData):T.PaidPolicyInput {
     computeCreditLimit:number(data,"computeCreditLimit"),deliveryCreditLimit:number(data,"deliveryCreditLimit"),admissionBlocks:number(data,"admissionBlocks"),dispatchBlocks:number(data,"dispatchBlocks"),deliveryBlocks:number(data,"deliveryBlocks"),graceBlocks:number(data,"graceBlocks"),
     minResponseWaitMs:number(data,"minResponseWaitMs"),responseBlocks:blocks("responseBlocks"),filingBlocks:blocks("filingBlocks"),evidenceBlocks:blocks("evidenceBlocks"),limits:{maxRequestBodyBytes:number(data,"maxRequestBodyBytes"),maxOutputEvents:number(data,"maxOutputEvents"),maxOutputBytes:number(data,"maxOutputBytes"),maxSpoolBytes:number(data,"maxSpoolBytes"),maxEncodedResultFrame:number(data,"maxEncodedResultFrame"),maxEncodedPreparedInput:number(data,"maxEncodedPreparedInput"),executionTimeoutMs:number(data,"executionTimeoutMs")}};
 }
-export function paidFields(id="",saved?:T.PaidProviderInput):string {
-  const limits=saved?.acceptance;
-  const limit=(name:keyof T.PaidProviderInput["acceptance"],label:string,initial:number)=>
-    field(name,label,String(limits?.[name]??initial),"number");
+export function paidFields(defaults:T.PaidAcceptanceInput,id="",saved?:T.PaidProviderInput):string {
+  const limits=saved?.acceptance??defaults;
+  const limit=(name:Exclude<keyof T.PaidAcceptanceInput,"maxFunding"|"allowUncoveredDeposit">,label:string)=>
+    field(name,label,String(limits[name]),"number");
   return `<details ${saved?"open":""}><summary>Native Run providers and chain settings</summary><form id="paid-pool">`+
     field("id","Pool name",id)+field("provider","Provider address (ENROLLMENT_ID@NODE_ID)",saved?.provider)+
-    `<button type="button" data-action="load-paid-provider">Load saved provider</button>${saved?'<button type="button" data-action="clear-paid-provider">Clear form</button>':""}`+
+    `<button type="button" data-action="load-paid-provider">Load saved provider</button>`+
     area("addresses","Provider socket addresses",saved?.addresses.join("\n"),false)+select("assurance","Required assurance",assurances,saved?.assurance)+
     chainFields(saved?.policy)+field("timeoutSeconds","Request timeout (seconds)",String(saved?.timeoutSeconds??300),"number")+
     `<fieldset><legend>Buyer funding and collateral</legend>
-    ${field("maxFunding","Maximum funding per channel (blank for the deposit limit plus 100 jobs at the quoted price)",String(limits?.maxFunding??""),"number",false)}
-    ${limit("maxDeposit","Maximum client deposit",0)}
-    ${limit("maxMissPenalty","Maximum client missed-turn penalty",0)}
-    ${limit("minProviderViolationPenalty","Minimum provider violation penalty",0)}
-    <label><input name="allowUncoveredDeposit" type="checkbox" ${limits?.allowUncoveredDeposit?"checked":""}>Accept a provider deposit that cannot cover simultaneous penalties</label></fieldset>
+    ${field("maxFunding","Maximum funding per channel (blank: the deposit limit plus 100 jobs at the quoted price; 0: no new funding)",String(limits.maxFunding??""),"number",false)}
+    ${limit("maxDeposit","Maximum client deposit")}
+    ${limit("maxMissPenalty","Maximum client missed-turn penalty")}
+    ${limit("minProviderViolationPenalty","Minimum provider violation penalty")}
+    <label><input name="allowUncoveredDeposit" type="checkbox" ${limits.allowUncoveredDeposit?"checked":""}>Accept a provider deposit that cannot cover simultaneous penalties</label></fieldset>
     <fieldset><legend>Buyer timing limits</legend>
-    ${limit("maxHorizonBlocks","Maximum channel horizon (blocks)",100000)}
-    ${limit("maxPaymentBlocks","Maximum proposal-to-payment window (blocks)",10000)}
-    ${limit("maxCloseWindow","Maximum unilateral close window (blocks)",10000)}
-    ${limit("minFilingBlocks","Minimum filing window on a secured channel (blocks)",0)}
-    ${limit("minResponseWaitMs","Minimum response wait (ms)",7500)}</fieldset>
+    ${limit("maxHorizonBlocks","Maximum channel horizon (blocks)")}
+    ${limit("maxPaymentBlocks","Maximum proposal-to-payment window (blocks)")}
+    ${limit("maxCloseWindow","Maximum unilateral close window (blocks)")}
+    ${limit("minFilingBlocks","Minimum filing window on a secured channel (blocks)")}
+    ${limit("minResponseWaitMs","Minimum response wait (ms)")}</fieldset>
     <p>The first request asks the owner to approve exact channel funding. Each provider belongs to one pool.</p><button>Save provider settings</button></form></details>`;
 }
 export function paidProvider(data:FormData):T.PaidProviderInput {

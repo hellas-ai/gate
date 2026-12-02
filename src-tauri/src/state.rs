@@ -455,10 +455,9 @@ impl AppState {
         &self,
         id: &str,
         input: PaidProviderInput,
-        expected: Option<&PaidProviderInput>,
     ) -> anyhow::Result<()> {
         let _lock = self.operation.lock().await;
-        crate::paid::save_provider(&self.local().await?.directory, id, input, expected)
+        crate::paid::save_provider(&self.local().await?.directory, id, input)
     }
 
     pub async fn save_paid_pool(&self, input: PaidPoolInput) -> anyhow::Result<()> {

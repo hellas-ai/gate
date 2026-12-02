@@ -54,7 +54,8 @@ export const api = {
   restart: ():Promise<void> => call("restart_gate"),
   configurePaidServe: (expected:number,input:T.PaidServeInput):Promise<T.ProviderView> => call("configure_paid_serve",{expected,input}),
   paidProvider: (id:string,provider:string):Promise<T.PaidProviderInput> => call("paid_provider",{id,provider}),
-  savePaidProvider: (id:string,input:T.PaidProviderInput,expected:T.PaidProviderInput|null):Promise<void> => call("save_paid_provider",{id,input,expected}),
+  savePaidProvider: (id:string,input:T.PaidProviderInput):Promise<void> => call("save_paid_provider",{id,input}),
+  paidAcceptanceDefaults: ():Promise<T.PaidAcceptanceInput> => call("paid_acceptance_defaults"),
   run: async (request: T.RunRequest, onEvent: (event: T.ExecutionEvent) => void): Promise<string> => {
     const channel = new Channel<T.ExecutionEvent>(); channel.onmessage = onEvent;
     return call("run_request", { request, onEvent: channel });

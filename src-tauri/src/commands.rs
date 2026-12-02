@@ -219,22 +219,15 @@ pub async fn save_paid_provider(
     state: State<'_, Arc<AppState>>,
     id: String,
     input: PaidProviderInput,
-    expected: Option<PaidProviderInput>,
 ) -> ApiResult<()> {
     state
-        .save_paid_provider(&id, input, expected.as_ref())
+        .save_paid_provider(&id, input)
         .await
         .map_err(ApiError::internal)
 }
 #[tauri::command]
-pub async fn save_paid_pool(
-    state: State<'_, Arc<AppState>>,
-    input: PaidPoolInput,
-) -> ApiResult<()> {
-    state
-        .save_paid_pool(input)
-        .await
-        .map_err(ApiError::internal)
+pub fn paid_acceptance_defaults() -> PaidAcceptanceDefaults {
+    PaidAcceptanceDefaults(Default::default())
 }
 #[tauri::command]
 pub async fn cancel_run(state: State<'_, Arc<AppState>>, id: String) -> ApiResult<()> {

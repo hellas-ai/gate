@@ -114,7 +114,7 @@ pub enum ExecutionEvent {
     Failed { run_id: String, message: String },
     Cancelled { run_id: String },
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "kebab-case")]
@@ -278,7 +278,7 @@ pub struct AccessView {
     pub allowances: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -346,7 +346,7 @@ pub struct PaidFetchLimitsInput {
     pub max_encoded_prepared_input: u32,
     pub execution_timeout_ms: u64,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -378,7 +378,13 @@ struct PaidAcceptanceInput {
     min_provider_violation_penalty: u64,
     allow_uncovered_deposit: bool,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+/// The SDK's buyer limits, which a new provider's form starts from.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct PaidAcceptanceDefaults(
+    #[serde(with = "PaidAcceptanceInput")] pub hellas_sdk::daemon_config::PaidAcceptance,
+);
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

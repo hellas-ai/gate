@@ -22,6 +22,7 @@ export type { ChainInput } from "./generated/ChainInput.ts";
 export type { FetchPresentation } from "./generated/FetchPresentation.ts";
 export type { PaidPolicyInput } from "./generated/PaidPolicyInput.ts";
 export type { PaidProviderInput } from "./generated/PaidProviderInput.ts";
+export type { PaidAcceptanceInput } from "./generated/PaidAcceptanceInput.ts";
 export type { PaidPoolInput } from "./generated/PaidPoolInput.ts";
 export type { HttpRouteInput } from "./generated/HttpRouteInput.ts";
 export type { GatewayConfig } from "./generated/GatewayConfig.ts";
