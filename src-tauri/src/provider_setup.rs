@@ -47,7 +47,7 @@ pub fn view_document(document: &Document, revision: u64) -> anyhow::Result<Provi
                         .collect(),
                 ),
                 Upstream::OpenaiResponses { .. } => (vec!["api.openai.com".into()], vec![]),
-                Upstream::ExternalResponses { .. } => (vec![], vec![]),
+                Upstream::ExternalResponses { .. } => (vec![crate::codex::HOST.into()], vec![]),
             };
             Some(UpstreamView {
                 service: service.clone(),
@@ -110,6 +110,16 @@ fn input(document: &Document, resource: &Resource) -> anyhow::Result<ResourceInp
 }
 pub fn change(document: &mut Document, change: ProviderChange) -> anyhow::Result<()> {
     match change {
+        ProviderChange::Codex { service, method } => {
+            put(
+                document,
+                service,
+                method,
+                Upstream::ExternalResponses {
+                    contract: crate::codex::contract()?,
+                },
+            )?;
+        }
         ProviderChange::OpenAi {
             service,
             method,

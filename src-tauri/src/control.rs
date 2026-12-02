@@ -21,6 +21,7 @@ pub struct LocalNode {
     pub coordinator: NodeCoordinator,
     pub socket: PathBuf,
     pub vault: Vault,
+    pub(crate) codex: Arc<crate::codex::Login>,
     pub directory: PathBuf,
     pub clients: crate::clients::Clients,
     pub content: hellas_store::content::DiskStore,
@@ -34,8 +35,9 @@ impl LocalNode {
         vault: Vault,
     ) -> anyhow::Result<(Arc<Self>, hellas_wire::local::LocalControlServer)> {
         let store = identity.open_store(directory).await?;
-        let coordinator =
-            NodeCoordinator::new(store, Arc::new(|| UnixMillis::now().unwrap_or_default()));
+        let clock: crate::codex::Clock = Arc::new(|| UnixMillis::now().unwrap_or_default());
+        let codex = Arc::new(crate::codex::Login::new(vault.clone(), clock.clone())?);
+        let coordinator = NodeCoordinator::new(store, clock);
         let certificate =
             rustls::pki_types::CertificateDer::from(identity.public.certificate.clone());
         let key = vault.required("control-tls-key").await?;
@@ -64,7 +66,13 @@ impl LocalNode {
             let chain = crate::paid::config(&crate::dto::ChainInput::Devnet, directory)?.chain;
             let core = Core::restore(
                 hellas_sdk::daemon::Options {
-                    open_upstream: None,
+                    open_upstream: Some(Box::new({
+                        let codex = codex.clone();
+                        move |route, contract| {
+                            crate::codex::open(&codex, route, contract)
+                                .map_err(anyhow::Error::into_boxed_dyn_error)
+                        }
+                    })),
                     discovery: !cfg!(test),
                     endpoint: None,
                     remote_control: Default::default(),
@@ -91,6 +99,7 @@ impl LocalNode {
                 socket: socket.clone(),
                 directory: directory.to_owned(),
                 clients: crate::clients::Clients::new(directory),
+                codex,
                 content: content.clone(),
                 vault,
                 tls,

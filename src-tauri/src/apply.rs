@@ -148,7 +148,21 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                 && r.method == upstream.method
                 && matches!(r.resource, ResourceKind::OpenAi { .. })
         });
-        if responses {
+        if let Some(SubscriptionSource::Codex) = upstream.subscription {
+            ensure!(
+                upstream.hosts.is_empty()
+                    && upstream.keys.is_empty()
+                    && !upstream.allow_private_addresses,
+                "Codex subscription has fixed egress and native login"
+            );
+            provider_setup::change(
+                &mut candidate,
+                ProviderChange::Codex {
+                    service: upstream.service,
+                    method: upstream.method,
+                },
+            )?;
+        } else if responses {
             ensure!(
                 upstream.keys.len() == 1,
                 "Responses requires one write-only backend key"

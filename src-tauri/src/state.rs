@@ -318,6 +318,51 @@ impl AppState {
             .await?;
         self.status().await
     }
+    pub async fn begin_codex_login(
+        &self,
+        service: String,
+        method: String,
+    ) -> anyhow::Result<String> {
+        let _lock = self.operation.lock().await;
+        let local = self.local().await?;
+        local
+            .codex
+            .begin(hellas_sdk::FetchRoute::new(service, method))
+            .await
+    }
+    /// Returns false while the owner has not yet approved the code. Once they
+    /// have, the route is configured as a Codex upstream.
+    pub async fn finish_codex_login(
+        &self,
+        expected: u64,
+        service: String,
+        method: String,
+        code: &str,
+    ) -> anyhow::Result<bool> {
+        let _lock = self.operation.lock().await;
+        let local = self.local().await?;
+        let route = hellas_sdk::FetchRoute::new(&service, &method);
+        if !local.codex.finish(&route, code).await? {
+            return Ok(false);
+        }
+        crate::provider_setup::configure(
+            &local.session(true).await?,
+            expected,
+            ProviderChange::Codex { service, method },
+        )
+        .await?;
+        Ok(true)
+    }
+    pub async fn forget_codex_login(&self, service: String, method: String) -> anyhow::Result<()> {
+        let _lock = self.operation.lock().await;
+        let local = self.local().await?;
+        // Clearing a saved vendor account is an owner action.
+        local.session(true).await?;
+        local
+            .codex
+            .forget(&hellas_sdk::FetchRoute::new(service, method))
+            .await
+    }
     pub async fn configure_provider(
         &self,
         expected: u64,

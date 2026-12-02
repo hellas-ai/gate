@@ -192,6 +192,10 @@ pub struct ResourceInput {
     deny_unknown_fields
 )]
 pub enum ProviderChange {
+    Codex {
+        service: String,
+        method: String,
+    },
     OpenAi {
         service: String,
         method: String,
@@ -526,11 +530,19 @@ pub struct DesiredKey {
     pub header: String,
     pub secret: Option<String>,
 }
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop", derive(TS))]
+#[cfg_attr(feature = "desktop", ts(export))]
+#[serde(rename_all = "camelCase")]
+pub enum SubscriptionSource {
+    Codex,
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesiredUpstream {
+    pub subscription: Option<SubscriptionSource>,
     pub service: String,
     pub method: String,
     pub hosts: Vec<String>,

@@ -3,6 +3,7 @@
 pub mod apple;
 pub mod apply;
 pub mod clients;
+mod codex;
 #[cfg(feature = "desktop")]
 pub mod commands;
 pub mod contacts;

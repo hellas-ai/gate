@@ -1228,6 +1228,7 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
         schema: 1,
         expected_provider_revision: view.revision,
         upstreams: vec![DesiredUpstream {
+            subscription: None,
             service: "web".into(),
             method: "get".into(),
             hosts: vec!["127.0.0.1".into()],
@@ -1454,6 +1455,7 @@ fn desired_https(view: ProviderView) -> DesiredState {
         schema: 1,
         expected_provider_revision: view.revision,
         upstreams: vec![DesiredUpstream {
+            subscription: None,
             service: "web".into(),
             method: "get".into(),
             hosts: vec!["127.0.0.1".into()],

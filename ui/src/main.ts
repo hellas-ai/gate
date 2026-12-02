@@ -37,9 +37,13 @@ function settings():string{
   return `<h1>Settings</h1><p>${e(i.detail)}</p><dl><dt>Person fingerprint</dt><dd>${e(i.fingerprint)}</dd><dt>Principal</dt><dd>${e(i.principal)}</dd><dt>This device's node key</dt><dd>${e(i.nodeKey)}</dd><dt>Transport</dt><dd>${e(i.transportId)}</dd><dt>Authority / generation</dt><dd>${e(i.authority)} / ${i.generation}</dd><dt>Provider address</dt><dd>${e(i.providerAddress)}</dd><dt>Provider assurance</dt><dd>${e(i.attestation)}</dd><dt>Local control</dt><dd>${e(status.socketPath)} (pinned TLS and device credential required)</dd><dt>Version</dt><dd>${e(status.version)}</dd></dl>${i.contactCard?`<label>Signed person contact card<textarea readonly>${e(i.contactCard)}</textarea></label><p>Share the card and confirm the device node key separately. The card identifies a person.</p>`:`<p>Create a signed contact card when you want to share your identity with someone. This requires one owner approval.</p><button data-action="export-contact-card">Create contact card</button>`}${transportSettings()}<h2>CLI device access</h2><form id="admin-access">${requestId()}${field("label","CLI device label")}${field("holder","Confirmed CLI device node key")}${periodPicker()}<button>Approve device-bound administrative credential</button></form><h2>Apply desired settings</h2><p>Import typed settings. Omitted secrets keep their current values only when the backend settings are unchanged. Review every operation before applying. Applied operations remain committed if a later one fails.</p><form id="desired"><label>Desired settings document<input name="document" type="file" accept=".json,application/json" required></label><button>Preview changes</button></form><pre id="apply-report"></pre><p>System passkeys use macOS verification prompts.</p>`;
 }
 function transportSettings():string {return `<h2>Host UDP port</h2><p>Active sockets: ${e(status?.boundAddresses?.join(", ")||"not bound")}. Start Serve to edit its port. Saving applies immediately.</p><form id="listen-port">${field("port","Port (0 selects automatically)",String(status?.listenPort??0),"number")}<button ${status?.listenPort===null?"disabled":""}>Apply port</button></form><button data-action="restart">Drain and restart Gate</button>`;}
+let deviceLogin:{service:string;method:string;code:string}|null=null;
 function serve():string{
   const upstreams=provider.upstreams.map(u=>`<article><h3>${e(u.service)} / ${e(u.method)}</h3><p>${e(u.hosts.join(", "))}</p>${u.keys.map(k=>`<p>${e(k.header)}: ${e(k.methods.join(", "))} ${e(k.origins.join(", "))} · ${e(k.paths.join(", "))}</p>`).join("")}<button data-action="remove-endpoint" data-service="${e(u.service)}" data-method="${e(u.method)}">Remove endpoint</button></article>`).join("");
   return `<h1>Serve</h1><p>${e(status?.provider.state)} · ${e(status?.provider.detail)}</p><button data-action="bind-apple">Bind Apple App Attest provider</button><button data-action="bind-software">Bind software provider (development, non-private)</button><button data-action="provider-start">Start</button><button data-action="provider-stop">Stop and drain</button><p>Provider address: ${e(status?.identity.providerAddress||"bind a provider first")}</p><p>Configuration revision ${provider.revision}</p>${upstreams}
+  <details ${deviceLogin?"open":""}><summary>ChatGPT / Codex subscription</summary>
+  ${deviceLogin?`<p>Open <strong>https://auth.openai.com/codex/device</strong> in your browser and enter <strong>${e(deviceLogin.code)}</strong> to authorize ${e(deviceLogin.service)} / ${e(deviceLogin.method)}.</p><form id="subscription-finish"><button>Finish sign-in</button></form>`:""}
+  <form id="subscription-login">${field("service","Service","codex")}${field("method","Method","responses")}<button>Start device sign-in</button><button name="forget" value="1">Forget saved account</button></form></details>
   <details><summary>OpenAI Responses backend</summary><form id="openai-backend">${field("service","Service","openai")}${field("method","Method","responses")}${field("secret","API key (leave empty to keep the current key)","","password",false)}<button>Approve backend</button></form></details>
   <details><summary>Add or change HTTP backend</summary><form id="endpoint">${field("service","Service")}${field("method","Method")}${area("hosts","Exact allowed DNS hosts") }<label><input name="private" type="checkbox">Explicitly permit private network addresses</label>${area("keys","Credential scopes (JSON array)","[]")}<p>Each scope has origins, paths, methods, header and secret. Supply the full header value, including Bearer when needed. Scopes must not overlap. This replaces the backend’s scopes; supply every secret when changing its settings. Keys are write-only.</p><button>Approve endpoint</button></form></details>
   <details open id="resource-editor"><summary>Configure resource</summary>${resourceForm(provider.defaultResponseLimits)}</details>
@@ -105,7 +109,7 @@ async function action(button:HTMLButtonElement):Promise<void>{
     if(selected && editor && form){form.outerHTML=resourceForm(provider.defaultResponseLimits,selected);editor.open=true;editor.scrollIntoView();}
     return;
   }
-  else if(action==="remove-endpoint"){if(!await approve(`Remove endpoint ${button.dataset.service}/${button.dataset.method} and its upstream credentials.`))return;await api.configureProvider(provider.revision,{kind:"removeEndpoint",service:button.dataset.service??"",method:button.dataset.method??""});}
+  else if(action==="remove-endpoint"){if(!await approve(`Remove ${button.dataset.service}/${button.dataset.method} from the provider configuration? To remove a saved subscription login, choose Forget saved account.`))return;await api.configureProvider(provider.revision,{kind:"removeEndpoint",service:button.dataset.service??"",method:button.dataset.method??""});}
   else if(action==="export-access"){if(!await approve(`Reconcile the exact prepared credential for share ${record} and export its device-bound access bundle.`))return;secret(await api.exportAccess(record),"Device access bundle");return;}
   else if(action==="revoke-share"){if(!await approve(`Revoke share ${record}, including its grant and device credential. Running work will observe revocation.`))return;await api.revokeShare(record);}
   else if(action==="pause"||action==="resume")await api.pauseAllowance(record,action==="pause");
@@ -123,8 +127,8 @@ root.addEventListener("invalid",event=>{
   const input=event.target as HTMLInputElement;
   if(input.form?.id==="initialize") { debug("setupInvalid"); error("Enter your name to create an identity."); }
 },true);
-root.addEventListener("submit",event=>{const form=event.target as HTMLFormElement;if(!form.id)return;event.preventDefault();if(form.id==="initialize"){if(setupPending)return;setupPending=true;const button=form.querySelector<HTMLButtonElement>("button[type=submit],button:not([type])");if(button){button.disabled=true;button.textContent="Setting up identity…";}void submit(form).catch(error).finally(()=>{setupPending=false;if(button){button.disabled=false;button.textContent="Create identity";}});return;}void submit(form).catch(error);});
-async function submit(form:HTMLFormElement):Promise<void>{
+root.addEventListener("submit",event=>{const form=event.target as HTMLFormElement;if(!form.id)return;event.preventDefault();if(form.id==="initialize"){if(setupPending)return;setupPending=true;const button=form.querySelector<HTMLButtonElement>("button[type=submit],button:not([type])");if(button){button.disabled=true;button.textContent="Setting up identity…";}void submit(form).catch(error).finally(()=>{setupPending=false;if(button){button.disabled=false;button.textContent="Create identity";}});return;}void submit(form,event.submitter).catch(error);});
+async function submit(form:HTMLFormElement, submitter?: HTMLElement|null):Promise<void>{
   const data=new FormData(form);const operation=form.id;
   if(operation==="initialize"){debug("setupSubmitted");const software=data.has("software");if(!await approve(`Create ${software?"development software":"system passkey"} owner ${text(data,"name")} and initialize this node. ${software?"Software assertions claim user presence only.":"macOS will create a passkey, then request one owner approval to initialize this node. A contact card can be signed later when you choose to share it."}`))return;if(!software)debug("nativeRequested");await (software?api.initializeSoftware:api.initializeNative)(text(data,"name"));if(!software)debug("nativeSucceeded");}
   else if(operation==="desired"){
@@ -136,6 +140,22 @@ async function submit(form:HTMLFormElement):Promise<void>{
   else if(operation==="quota")await api.setQuota({allowance:text(data,"allowance"),expectedRevision:number(data,"revision"),requestsPerDay:number(data,"requests"),maxInFlight:number(data,"concurrency")});
   else if(operation==="admin-access"){if(!await approve(`Issue currently mounted administration capabilities to CLI device ${text(data,"label")}, holder ${text(data,"holder")}, lifetime ${period(data)}. Sensitive operations still require this owner passkey.`))return;secret(JSON.stringify(await api.issueAdminAccess({requestId:text(data,"requestId"),label:text(data,"label"),holder:text(data,"holder"),period:period(data)}),null,2),"CLI credential and independent TLS pin");}
   else if(operation==="endpoint"){if(!await approve(`Add/change endpoint ${text(data,"service")}/${text(data,"method")} with exact hosts ${lines(data,"hosts").join(", ")}.`))return;await api.configureProvider(provider.revision,{kind:"endpoint",service:text(data,"service"),method:text(data,"method"),hosts:lines(data,"hosts"),allowPrivateAddresses:checked(data,"private"),keys:JSON.parse(text(data,"keys"))});}
+  else if(operation==="subscription-login"){
+    const service=text(data,"service"),method=text(data,"method");
+    if(submitter instanceof HTMLButtonElement && submitter.name==="forget"){
+      if(!await approve(`Forget the saved subscription for ${service}/${method}? Future requests on this route will require sign-in.`))return;
+      await api.forgetCodexLogin(service,method);
+      deviceLogin=null;
+    } else {
+      deviceLogin={service,method,code:await api.beginCodexLogin(service,method)};
+    }
+  }
+  else if(operation==="subscription-finish" && deviceLogin){
+    const {service,method,code}=deviceLogin;
+    if(!await approve(`Connect the authorized subscription to ${service}/${method} on this node.`))return;
+    if(!await api.finishCodexLogin(provider.revision,service,method,code)){message("Waiting for authorization in your browser.");return;}
+    deviceLogin=null;
+  }
   else if(operation==="openai-backend"){if(!await approve("Configure this Responses backend and its write-only API key."))return;await api.configureProvider(provider.revision,{kind:"openAi",service:text(data,"service"),method:text(data,"method"),secret:text(data,"secret")||null});}
   else if(operation==="resource")await api.resource(provider.revision,readResource(data));
   else if(operation==="contact")await api.addContact({card:text(data,"card"),holder:text(data,"holder"),label:text(data,"label"),confirmedHolder:checked(data,"confirm")});

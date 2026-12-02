@@ -86,6 +86,18 @@ choose resources for a friend and lets you set a daily request quota for each.
 Invalid settings leave the previous configuration serving. One daemon serves
 authorized and paid work.
 
+To share a ChatGPT subscription, open **Serve → ChatGPT / Codex subscription**.
+Choose a service and method and start device sign-in. Enter the displayed code at
+`https://auth.openai.com/codex/device` in your browser, then return to Gate and
+finish sign-in. Add a Responses resource on that route. Requests go to
+`https://chatgpt.com/backend-api/codex/responses` with the resource's signed
+model and output-token cap; Hellas checks both on every signed request and
+meters the output tokens the vendor reports. Request settings the endpoint does
+not take fail the job. Gate keeps the account and its rotating tokens in the
+native vault. **Forget saved account** clears that route's tokens. A desired
+upstream selects the saved sign-in with `"subscription": "codex"` and empty hosts
+and keys.
+
 Import a signed ContactCard, compare its fingerprint independently and explicitly
 confirm the recipient's device node key. Shares select per-upstream allowances
 and retain their budget ancestry. AccessBundle v2 includes all selected offers
