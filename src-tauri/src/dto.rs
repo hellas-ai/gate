@@ -132,6 +132,20 @@ impl From<RequiredAssurance> for hellas_rpc::Assurance {
     }
 }
 
+// The SDK's Responses limits, with camelCase names and a ts-rs type for the UI.
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop", derive(TS))]
+#[cfg_attr(feature = "desktop", ts(export))]
+#[serde(
+    remote = "hellas_sdk::daemon_config::ResponsesLimits",
+    default = "hellas_sdk::daemon_config::ResponsesLimits::default",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+struct ResponsesLimitsInput {
+    max_request_body_bytes: std::num::NonZeroU32,
+    max_output_events: std::num::NonZeroU32,
+}
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
@@ -145,6 +159,9 @@ pub enum ResourceKind {
     OpenAi {
         model: String,
         max_output_tokens: u32,
+        #[serde(default, with = "ResponsesLimitsInput")]
+        #[cfg_attr(feature = "desktop", ts(as = "ResponsesLimitsInput"))]
+        limits: hellas_sdk::daemon_config::ResponsesLimits,
     },
     Https {
         origin: String,
@@ -208,6 +225,10 @@ pub struct UpstreamView {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderView {
     pub revision: u64,
+    // A new Responses resource starts from the SDK's limits.
+    #[serde(with = "ResponsesLimitsInput")]
+    #[cfg_attr(feature = "desktop", ts(as = "ResponsesLimitsInput"))]
+    pub default_response_limits: hellas_sdk::daemon_config::ResponsesLimits,
     pub upstreams: Vec<UpstreamView>,
     pub resources: Vec<ResourceInput>,
 }

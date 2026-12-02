@@ -64,6 +64,7 @@ pub fn view_document(document: &Document, revision: u64) -> anyhow::Result<Provi
         .collect::<anyhow::Result<_>>()?;
     Ok(ProviderView {
         revision,
+        default_response_limits: Default::default(),
         upstreams,
         resources,
     })
@@ -81,9 +82,10 @@ fn input(document: &Document, resource: &Resource) -> anyhow::Result<ResourceInp
     };
     let kind = match &resource.kind {
         DaemonResourceKind::Model { .. } => anyhow::bail!("Gate edits Fetch resources"),
-        DaemonResourceKind::Responses { responses, .. } => ResourceKind::OpenAi {
+        DaemonResourceKind::Responses { responses, limits } => ResourceKind::OpenAi {
             model: responses.model.clone(),
             max_output_tokens: responses.max_output_tokens,
+            limits: *limits,
         },
         DaemonResourceKind::Https { https } => ResourceKind::Https {
             origin: https.origin.clone(),
@@ -211,13 +213,14 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
             ResourceKind::OpenAi {
                 model,
                 max_output_tokens,
+                limits,
             } => DaemonResourceKind::Responses {
                 responses: hellas_rpc::protocol::invocation::responses::ResponsesResource {
                     model,
                     max_output_tokens,
                     settings: Default::default(),
                 },
-                limits: Default::default(),
+                limits,
             },
             ResourceKind::Https {
                 origin,
@@ -270,13 +273,15 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
 fn edit(current: &mut DaemonResourceKind, edited: DaemonResourceKind) {
     match (current, edited) {
         (
-            DaemonResourceKind::Responses { responses, .. },
+            DaemonResourceKind::Responses { responses, limits },
             DaemonResourceKind::Responses {
-                responses: edited, ..
+                responses: edited,
+                limits: edited_limits,
             },
         ) => {
             responses.model = edited.model;
             responses.max_output_tokens = edited.max_output_tokens;
+            *limits = edited_limits;
         }
         (DaemonResourceKind::Https { https }, DaemonResourceKind::Https { https: edited }) => {
             https.origin = edited.origin;

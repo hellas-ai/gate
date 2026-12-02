@@ -79,6 +79,10 @@ require explicit settings. Compatible resources can share a route; coupled
 changes use one atomic Configure. Watch is the provider editor’s source of truth.
 Mark HTTPS resources that use a provider account; the daemon checks this against
 the backend's credential scopes.
+In Serve, edit a Responses resource to set its allowed model, output-token cap,
+maximum request body size and maximum streamed event count. A new resource
+starts from Hellas's default limits. Contacts shows these bounds when you
+choose resources for a friend and lets you set a daily request quota for each.
 Invalid settings leave the previous configuration serving. One daemon serves
 authorized and paid work.
 

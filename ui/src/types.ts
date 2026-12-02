@@ -7,6 +7,7 @@ export type { WorkTarget } from "./generated/WorkTarget.ts";
 export type { RunRequest } from "./generated/RunRequest.ts";
 export type { HistoryEntry } from "./generated/HistoryEntry.ts";
 export type { ExecutionEvent } from "./generated/ExecutionEvent.ts";
+export type { ResponsesLimitsInput } from "./generated/ResponsesLimitsInput.ts";
 export type { ResourceKind } from "./generated/ResourceKind.ts";
 export type { ResourceInput } from "./generated/ResourceInput.ts";
 export type { ProviderChange } from "./generated/ProviderChange.ts";

@@ -149,7 +149,11 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
         .await
         .unwrap();
     alice.set_provider(true).await.unwrap();
-    alice
+    let response_limits = hellas_sdk::daemon_config::ResponsesLimits {
+        max_request_body_bytes: 16_384.try_into().unwrap(),
+        max_output_events: 73.try_into().unwrap(),
+    };
+    let served = alice
         .configure_resource(
             alice.provider_view().await.unwrap().revision,
             ResourceInput {
@@ -159,11 +163,16 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
                 resource: ResourceKind::OpenAi {
                     model: "fixture-model".into(),
                     max_output_tokens: 64,
+                    limits: response_limits,
                 },
             },
         )
         .await
         .unwrap();
+    assert!(
+        matches!(&served.resources[0].resource, ResourceKind::OpenAi { model, max_output_tokens: 64, limits }
+        if model == "fixture-model" && *limits == response_limits)
+    );
     let contact = contacts::add(
         a.path(),
         ContactInput {
@@ -826,6 +835,7 @@ fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
             resource: ResourceKind::OpenAi {
                 model: "test-model".into(),
                 max_output_tokens: 128,
+                limits: Default::default(),
             },
         }],
     )

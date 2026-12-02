@@ -1,4 +1,5 @@
 import "./style.css";
+import { readResource, resourceForm, resourceSummary, shareAllowances, shareResource, updateResourceFields } from "./resources.ts";
 import { api, debug } from "./api.ts";
 import type * as T from "./types.ts";
 import { escapeHtml as e, field, area, select, text, lines, number, checked, requestId, periodPicker, period, targetFields, client, approve, paidFields, paidProvider, paidServeFields, paidServe, id } from "./forms.ts";
@@ -7,7 +8,7 @@ root.innerHTML='<main><h1>Hellas Gate</h1><p id="error" role="alert">Connecting 
 type View="run"|"serve"|"contacts"|"gateway"|"history"|"settings";
 let view:View="settings";
 let status:T.AppStatus|null=null;
-let provider:T.ProviderView={revision:0,upstreams:[],resources:[]};
+let provider:T.ProviderView;
 let loadedPaidProvider: {id:string,input:T.PaidProviderInput}|undefined;
 let output="";let activeRun="";let setupPending=false;
 function error(value:unknown):void {debug("uiError");const message=value&&typeof value==="object"&&"message" in value?value.message:value;let node=document.querySelector("#error");if(!node){node=document.createElement("p");node.id="error";node.setAttribute("role","alert");root.append(node);}node.textContent=String(message);}
@@ -41,13 +42,13 @@ function serve():string{
   return `<h1>Serve</h1><p>${e(status?.provider.state)} · ${e(status?.provider.detail)}</p><button data-action="bind-apple">Bind Apple App Attest provider</button><button data-action="bind-software">Bind software provider (development, non-private)</button><button data-action="provider-start">Start</button><button data-action="provider-stop">Stop and drain</button><p>Provider address: ${e(status?.identity.providerAddress||"bind a provider first")}</p><p>Configuration revision ${provider.revision}</p>${upstreams}
   <details><summary>OpenAI Responses backend</summary><form id="openai-backend">${field("service","Service","openai")}${field("method","Method","responses")}${field("secret","API key (leave empty to keep the current key)","","password",false)}<button>Approve backend</button></form></details>
   <details><summary>Add or change HTTP backend</summary><form id="endpoint">${field("service","Service")}${field("method","Method")}${area("hosts","Exact allowed DNS hosts") }<label><input name="private" type="checkbox">Explicitly permit private network addresses</label>${area("keys","Credential scopes (JSON array)","[]")}<p>Each scope has origins, paths, methods, header and secret. Supply the full header value, including Bearer when needed. Scopes must not overlap. This replaces the backend’s scopes; supply every secret when changing its settings. Keys are write-only.</p><button>Approve endpoint</button></form></details>
-  <details open><summary>Configure resource</summary><form id="resource">${field("name","Resource name")}${field("service","Configured service")}${field("method","Configured method")}${select("kind","Provider settings",[["https","HTTPS"],["openAi","OpenAI Responses"]])}${field("model","OpenAI model","","text",false)}${field("tokens","Maximum output tokens","1024","number")}${field("origin","HTTPS origin","","text",false)}<label><input name="accountBacked" type="checkbox">This resource uses a provider account</label>${area("paths","HTTPS paths","/",false)}${field("methods","HTTPS methods","GET")}${field("bytes","Maximum response bytes","1048576","number")}${area("tlsRoots","Optional HTTPS trust roots (base64 DER, one per line)","",false)}<button>Activate resource</button></form></details>
-  <h2>Resources</h2>${provider.resources.map(r=>`<p>${e(r.name)} · ${e(r.service)}/${e(r.method)} · ${e(r.resource.kind)}</p>`).join("")}${paidServeFields(provider.resources)}`;
+  <details open id="resource-editor"><summary>Configure resource</summary>${resourceForm(provider.defaultResponseLimits)}</details>
+  <h2>Resources</h2>${provider.resources.map(r=>`<article><h3>${e(r.name)}</h3><p>${resourceSummary(r)}</p><button data-action="edit-resource" data-id="${e(r.name)}">Edit resource</button></article>`).join("")}${paidServeFields(provider.resources)}`;
 }
 function contactsView(contacts:T.ContactView[],shares:T.ShareView[],access:T.AccessView[]):string{
   return `<h1>Contacts and access</h1><form id="contact">${area("card","Signed ContactCard")}${field("holder","Recipient device node key")}${field("label","Local label","","text",false)}<label><input name="confirm" type="checkbox" required>I confirmed this device key with the person whose fingerprint I checked.</label><button>Add verified contact/device</button></form>
   ${contacts.map(c=>`<p>${e(c.label||c.name)} · ${e(c.fingerprint)} · ${c.devices.length} confirmed device(s)</p>`).join("")}
-  <h2>Share selected upstreams</h2><form id="share">${requestId()}${select("contact","Verified person",contacts.map(c=>[c.id,`${c.label||c.name} · ${c.fingerprint}`]))}${select("holder","Confirmed recipient device",contacts.flatMap(c=>c.devices.map(d=>[d,`${c.label||c.name}: ${d}`] as [string,string])))}${field("label","Share label")}${periodPicker()}${provider.resources.map(r=>`<label><input name="resources" type="checkbox" value="${e(r.name)}">${e(r.name)} (${e(r.service)}/${e(r.method)})</label>`).join("")}${field("quota","Requests per day, per selected upstream","100","number")}${field("concurrency","Concurrent requests per upstream","1","number")}<button>Approve device credential and sharing grant</button></form>
+  <h2>Share selected upstreams</h2><form id="share">${requestId()}${select("contact","Verified person",contacts.map(c=>[c.id,`${c.label||c.name} · ${c.fingerprint}`]))}${select("holder","Confirmed recipient device",contacts.flatMap(c=>c.devices.map(d=>[d,`${c.label||c.name}: ${d}`] as [string,string])))}${field("label","Share label")}${periodPicker()}${provider.resources.map(shareResource).join("")}${field("concurrency","Concurrent requests per upstream","1","number")}<button>Approve device credential and sharing grant</button></form>
   <h2>Issued shares</h2>${shares.map(s=>`<article><p>${e(s.label)} · ${e(s.contact)} · device ${e(s.holder)}</p><p>Expires ${new Date(s.expires).toLocaleString()} · credential ${e(s.credential)}</p><button data-action="export-access" data-id="${e(s.id)}">Reconcile and export bundle</button><button data-action="revoke-share" data-id="${e(s.id)}">Revoke grant and credential</button>${s.allowances.map(a=>`<p>${e(a)} <button data-action="pause" data-id="${e(a)}">Pause</button><button data-action="resume" data-id="${e(a)}">Resume</button><button data-action="quota" data-id="${e(a)}">Edit quota</button></p>`).join("")}</article>`).join("")}
   <div id="quota-edit"></div><h2>Import access</h2><form id="access">${area("bundle","AccessBundle v2") }<p>Import checks this person and device.</p><button>Import into vault</button></form>${access.map(a=>`<p>${e(a.label||a.id)} · expires ${new Date(a.expires).toLocaleString()} · allowances ${e(a.allowances.join(", "))}</p>`).join("")}`;
 }
@@ -70,10 +71,11 @@ function updateFunding(): void {
     }
   }
 }
-root.addEventListener("change",updateFunding);
 root.addEventListener("change",event=>{
-  const select=event.target;
-  if(!(select instanceof HTMLSelectElement)||select.name!=="offerKind"||!select.form)return;
+  updateFunding();
+  updateResourceFields(event);
+  const select=event.target as HTMLSelectElement;
+  if(select.name!=="offerKind"||!select.form)return;
   for(const fields of select.form.querySelectorAll<HTMLFieldSetElement>("[data-offer]")){
     fields.disabled=fields.hidden=fields.dataset.offer!==select.value;
   }
@@ -96,6 +98,13 @@ async function action(button:HTMLButtonElement):Promise<void>{
   if(action==="bind-apple"||action==="bind-software"){const software=action==="bind-software";if(!await approve(`Bind this node as ${software?"an explicitly non-private software provider":"an Apple App Attest provider"}. The owner passkey approves the binding.`))return;await api.bindProvider(software);}
   else if(action==="provider-start")await api.setProvider(true);
   else if(action==="provider-stop")await api.setProvider(false);
+  else if(action==="edit-resource"){
+    const selected=provider.resources.find(r=>r.name===record);
+    const editor=root.querySelector<HTMLDetailsElement>("#resource-editor");
+    const form=editor?.querySelector("form");
+    if(selected && editor && form){form.outerHTML=resourceForm(provider.defaultResponseLimits,selected);editor.open=true;editor.scrollIntoView();}
+    return;
+  }
   else if(action==="remove-endpoint"){if(!await approve(`Remove endpoint ${button.dataset.service}/${button.dataset.method} and its upstream credentials.`))return;await api.configureProvider(provider.revision,{kind:"removeEndpoint",service:button.dataset.service??"",method:button.dataset.method??""});}
   else if(action==="export-access"){if(!await approve(`Reconcile the exact prepared credential for share ${record} and export its device-bound access bundle.`))return;secret(await api.exportAccess(record),"Device access bundle");return;}
   else if(action==="revoke-share"){if(!await approve(`Revoke share ${record}, including its grant and device credential. Running work will observe revocation.`))return;await api.revokeShare(record);}
@@ -128,9 +137,15 @@ async function submit(form:HTMLFormElement):Promise<void>{
   else if(operation==="admin-access"){if(!await approve(`Issue currently mounted administration capabilities to CLI device ${text(data,"label")}, holder ${text(data,"holder")}, lifetime ${period(data)}. Sensitive operations still require this owner passkey.`))return;secret(JSON.stringify(await api.issueAdminAccess({requestId:text(data,"requestId"),label:text(data,"label"),holder:text(data,"holder"),period:period(data)}),null,2),"CLI credential and independent TLS pin");}
   else if(operation==="endpoint"){if(!await approve(`Add/change endpoint ${text(data,"service")}/${text(data,"method")} with exact hosts ${lines(data,"hosts").join(", ")}.`))return;await api.configureProvider(provider.revision,{kind:"endpoint",service:text(data,"service"),method:text(data,"method"),hosts:lines(data,"hosts"),allowPrivateAddresses:checked(data,"private"),keys:JSON.parse(text(data,"keys"))});}
   else if(operation==="openai-backend"){if(!await approve("Configure this Responses backend and its write-only API key."))return;await api.configureProvider(provider.revision,{kind:"openAi",service:text(data,"service"),method:text(data,"method"),secret:text(data,"secret")||null});}
-  else if(operation==="resource"){const resource:T.ResourceKind=text(data,"kind")==="openAi"?{kind:"openAi",model:text(data,"model"),maxOutputTokens:number(data,"tokens")}:{kind:"https",origin:text(data,"origin"),paths:lines(data,"paths"),methods:lines(data,"methods"),accountBacked:checked(data,"accountBacked"),maxResponseBytes:number(data,"bytes"),tlsRoots:lines(data,"tlsRoots")};await api.resource(provider.revision,{name:text(data,"name"),service:text(data,"service"),method:text(data,"method"),resource});}
+  else if(operation==="resource")await api.resource(provider.revision,readResource(data));
   else if(operation==="contact")await api.addContact({card:text(data,"card"),holder:text(data,"holder"),label:text(data,"label"),confirmedHolder:checked(data,"confirm")});
-  else if(operation==="share"){const resources=data.getAll("resources").map(String);if(!resources.length)throw new Error("Select at least one upstream");if(!await approve(`Issue one device credential to person ${text(data,"contact")}, holder ${text(data,"holder")}, for ${resources.join(", ")}, ${number(data,"quota")} requests/day per selected upstream, lifetime ${period(data)}.`))return;await api.share({requestId:text(data,"requestId"),contact:text(data,"contact"),holder:text(data,"holder"),allowances:resources.map(resource=>({resource,requestsPerDay:number(data,"quota"),maxInFlight:number(data,"concurrency")})),period:period(data),label:text(data,"label")});}
+  else if(operation==="share"){
+    const allowances=shareAllowances(data,provider.resources);
+    if(!allowances.length)throw new Error("Select at least one upstream");
+    const quotas=allowances.map(a=>`${a.resource} (${a.requestsPerDay} requests/day)`).join(", ");
+    if(!await approve(`Issue one device credential to person ${text(data,"contact")}, holder ${text(data,"holder")}, for ${quotas}, lifetime ${period(data)}.`))return;
+    await api.share({requestId:text(data,"requestId"),contact:text(data,"contact"),holder:text(data,"holder"),allowances,period:period(data),label:text(data,"label")});
+  }
   else if(operation==="access")await api.importAccess(text(data,"bundle"));
   else if(operation==="gateway-key"){if(!await approve(`Issue gateway.invoke-only key ${text(data,"label")} for ${period(data)}.`))return;const [key,bearer]=await api.issueGatewayKey({requestId:text(data,"requestId"),label:text(data,"label"),period:period(data)});secret(bearer,`Gateway key ${key.id}, expires ${new Date(key.expires).toLocaleString()}`);}
   else if(operation==="gateway"){if(!await approve("Enable Gateway using a listener credential scoped only to gateway.invoke. One owner approval provisions its access if needed."))return;const httpRoutes:T.HttpRouteInput[]=text(data,"mode")==="http"?[{path:text(data,"path"),method:text(data,"httpMethod"),url:text(data,"url"),maxResponseBytes:number(data,"bytes"),tlsRoots:[]}]:[];await api.setGateway(true,{client:client(data),httpRoutes,port:number(data,"port"),zdr:checked(data,"zdr")});}
