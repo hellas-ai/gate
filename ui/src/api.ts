@@ -53,7 +53,8 @@ export const api = {
   retryOpen: ():Promise<T.AppStatus> => call("retry_open"),
   restart: ():Promise<void> => call("restart_gate"),
   configurePaidServe: (expected:number,input:T.PaidServeInput):Promise<T.ProviderView> => call("configure_paid_serve",{expected,input}),
-  savePaidPool: (input: T.PaidPoolInput): Promise<void> => call("save_paid_pool", { input }),
+  paidProvider: (id:string,provider:string):Promise<T.PaidProviderInput> => call("paid_provider",{id,provider}),
+  savePaidProvider: (id:string,input:T.PaidProviderInput,expected:T.PaidProviderInput|null):Promise<void> => call("save_paid_provider",{id,input,expected}),
   run: async (request: T.RunRequest, onEvent: (event: T.ExecutionEvent) => void): Promise<string> => {
     const channel = new Channel<T.ExecutionEvent>(); channel.onmessage = onEvent;
     return call("run_request", { request, onEvent: channel });

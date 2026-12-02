@@ -70,6 +70,8 @@ fn main() {
             commands::reconcile_gateway_key,
             commands::revoke_gateway_key,
             commands::save_paid_pool,
+            commands::paid_provider,
+            commands::save_paid_provider,
             commands::configure_paid_serve,
             commands::run_request,
             commands::cancel_run,

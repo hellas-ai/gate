@@ -439,6 +439,28 @@ impl AppState {
         let _lock = self.operation.lock().await;
         crate::gateway::revoke(self.local().await?.as_ref(), id).await
     }
+    pub async fn paid_provider(
+        &self,
+        id: &str,
+        provider: &str,
+    ) -> anyhow::Result<PaidProviderInput> {
+        let pool = crate::paid::pool(&self.local().await?.directory, id)?;
+        pool.providers
+            .into_iter()
+            .find(|p| p.provider == provider)
+            .context("provider is absent from paid pool")
+    }
+
+    pub async fn save_paid_provider(
+        &self,
+        id: &str,
+        input: PaidProviderInput,
+        expected: Option<&PaidProviderInput>,
+    ) -> anyhow::Result<()> {
+        let _lock = self.operation.lock().await;
+        crate::paid::save_provider(&self.local().await?.directory, id, input, expected)
+    }
+
     pub async fn save_paid_pool(&self, input: PaidPoolInput) -> anyhow::Result<()> {
         let _lock = self.operation.lock().await;
         self.local().await?.clients.save_pool(input).await

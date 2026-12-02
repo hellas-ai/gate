@@ -866,6 +866,7 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
             provider: provider.clone(),
             addresses: vec![],
             assurance: RequiredAssurance::ProducerSigned,
+            acceptance: Default::default(),
             timeout_seconds: 1,
             policy: client_policy(&policy),
         }],
@@ -961,6 +962,48 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
         retained
     );
     app.shutdown().await.unwrap();
+}
+
+#[test]
+fn editing_buyer_limits_preserves_other_providers_and_refuses_stale_edits() {
+    let directory = tempfile::tempdir().unwrap();
+    let input = PaidProviderInput {
+        provider: paid_address(2, 3),
+        addresses: vec![],
+        assurance: RequiredAssurance::ProducerSigned,
+        acceptance: Default::default(),
+        timeout_seconds: 30,
+        policy: client_policy(&paid_policy_fixture()),
+    };
+    let mut other = input.clone();
+    other.provider = paid_address(4, 5);
+    let mut stored = serde_json::to_value(PaidPoolInput {
+        id: "pool".into(),
+        providers: vec![input.clone(), other.clone()],
+    })
+    .unwrap();
+    // The first symmetric Gate release saved pools before acceptance was configurable.
+    stored["providers"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("acceptance");
+    crate::vault::write(
+        &crate::paid::pool_path(directory.path(), "pool").unwrap(),
+        &stored,
+    )
+    .unwrap();
+    let mut edited = input.clone();
+    edited.acceptance.max_funding = Some(0);
+    crate::paid::save_provider(directory.path(), "pool", edited.clone(), Some(&input)).unwrap();
+    assert!(
+        crate::paid::save_provider(directory.path(), "pool", input.clone(), Some(&input)).is_err()
+    );
+    assert_eq!(
+        crate::paid::pool(directory.path(), "pool")
+            .unwrap()
+            .providers,
+        [edited, other]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1310,6 +1353,7 @@ async fn shutdown_closes_opening_for_an_admitted_run_before_paid_target_start() 
             provider: provider.clone(),
             addresses: vec![],
             assurance: RequiredAssurance::ProducerSigned,
+            acceptance: Default::default(),
             timeout_seconds: 1,
             policy: client_policy(&policy),
         }],

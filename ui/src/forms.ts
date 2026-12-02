@@ -7,7 +7,7 @@ export const number = (data: FormData, name: string): number => { const value=te
 export const checked = (data: FormData, name: string): boolean => data.has(name);
 export const field = (name: string, label: string, value = "", type = "text", required = true): string => `<label>${label}<input name="${name}" type="${type}" value="${escapeHtml(value)}" ${required ? "required" : ""}></label>`;
 export const area = (name: string, label: string, value = "", required = true): string => `<label>${label}<textarea name="${name}" ${required ? "required" : ""}>${escapeHtml(value)}</textarea></label>`;
-export const select = (name: string, label: string, options: Array<[string, string]>): string => `<label>${label}<select name="${name}">${options.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("")}</select></label>`;
+export const select = (name: string, label: string, options: Array<[string, string]>, selected?: string): string => `<label>${label}<select name="${name}">${options.map(([value, label]) => `<option value="${escapeHtml(value)}"${value===selected?" selected":""}>${escapeHtml(label)}</option>`).join("")}</select></label>`;
 export const id = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 export const requestId = (): string => `<input type="hidden" name="requestId" value="${id()}">`;
 // All forms share these fixed periods; expiry conversion and overflow checks live in Rust.
@@ -61,12 +61,41 @@ export function paidPolicy(data:FormData):T.PaidPolicyInput {
     computeCreditLimit:number(data,"computeCreditLimit"),deliveryCreditLimit:number(data,"deliveryCreditLimit"),admissionBlocks:number(data,"admissionBlocks"),dispatchBlocks:number(data,"dispatchBlocks"),deliveryBlocks:number(data,"deliveryBlocks"),graceBlocks:number(data,"graceBlocks"),
     minResponseWaitMs:number(data,"minResponseWaitMs"),responseBlocks:blocks("responseBlocks"),filingBlocks:blocks("filingBlocks"),evidenceBlocks:blocks("evidenceBlocks"),limits:{maxRequestBodyBytes:number(data,"maxRequestBodyBytes"),maxOutputEvents:number(data,"maxOutputEvents"),maxOutputBytes:number(data,"maxOutputBytes"),maxSpoolBytes:number(data,"maxSpoolBytes"),maxEncodedResultFrame:number(data,"maxEncodedResultFrame"),maxEncodedPreparedInput:number(data,"maxEncodedPreparedInput"),executionTimeoutMs:number(data,"executionTimeoutMs")}};
 }
-export function paidFields():string {
-  return `<details><summary>Native Run providers and chain settings</summary><form id="paid-pool">`+field("id","Pool name")+field("provider","Provider address (ENROLLMENT_ID@NODE_ID)")+area("addresses","Provider socket addresses","",false)+select("assurance","Required assurance",assurances)+chainFields()+field("timeoutSeconds","Request timeout (seconds)","300","number")+
-    `<p>The daemon accepts zero client deposit, total funding up to 100 jobs at the quoted price, and a horizon up to 100,000 blocks. It requires a response window of at least 7.5 seconds and accepts a provider violation penalty of zero. The first request asks the owner to approve exact channel funding. Each provider belongs to one pool; keep using that pool for retained work.</p><button>Save paid pool</button></form></details>`;
+export function paidFields(id="",saved?:T.PaidProviderInput):string {
+  const limits=saved?.acceptance;
+  const limit=(name:keyof T.PaidProviderInput["acceptance"],label:string,initial:number)=>
+    field(name,label,String(limits?.[name]??initial),"number");
+  return `<details ${saved?"open":""}><summary>Native Run providers and chain settings</summary><form id="paid-pool">`+
+    field("id","Pool name",id)+field("provider","Provider address (ENROLLMENT_ID@NODE_ID)",saved?.provider)+
+    `<button type="button" data-action="load-paid-provider">Load saved provider</button>${saved?'<button type="button" data-action="clear-paid-provider">Clear form</button>':""}`+
+    area("addresses","Provider socket addresses",saved?.addresses.join("\n"),false)+select("assurance","Required assurance",assurances,saved?.assurance)+
+    chainFields(saved?.policy)+field("timeoutSeconds","Request timeout (seconds)",String(saved?.timeoutSeconds??300),"number")+
+    `<fieldset><legend>Buyer funding and collateral</legend>
+    ${field("maxFunding","Maximum funding per channel (blank for the deposit limit plus 100 jobs at the quoted price)",String(limits?.maxFunding??""),"number",false)}
+    ${limit("maxDeposit","Maximum client deposit",0)}
+    ${limit("maxMissPenalty","Maximum client missed-turn penalty",0)}
+    ${limit("minProviderViolationPenalty","Minimum provider violation penalty",0)}
+    <label><input name="allowUncoveredDeposit" type="checkbox" ${limits?.allowUncoveredDeposit?"checked":""}>Accept a provider deposit that cannot cover simultaneous penalties</label></fieldset>
+    <fieldset><legend>Buyer timing limits</legend>
+    ${limit("maxHorizonBlocks","Maximum channel horizon (blocks)",100000)}
+    ${limit("maxPaymentBlocks","Maximum proposal-to-payment window (blocks)",10000)}
+    ${limit("maxCloseWindow","Maximum unilateral close window (blocks)",10000)}
+    ${limit("minFilingBlocks","Minimum filing window on a secured channel (blocks)",0)}
+    ${limit("minResponseWaitMs","Minimum response wait (ms)",7500)}</fieldset>
+    <p>The first request asks the owner to approve exact channel funding. Each provider belongs to one pool.</p><button>Save provider settings</button></form></details>`;
 }
-export function paidPool(data:FormData):T.PaidPoolInput {
-  return {id:text(data,"id"),providers:[{provider:text(data,"provider"),addresses:lines(data,"addresses"),assurance:assurance(data),timeoutSeconds:number(data,"timeoutSeconds"),policy:clientPolicy(data)}]};
+export function paidProvider(data:FormData):T.PaidProviderInput {
+  return {
+    provider:text(data,"provider"),addresses:lines(data,"addresses"),assurance:assurance(data),
+    timeoutSeconds:number(data,"timeoutSeconds"),policy:clientPolicy(data),
+    acceptance:{
+      maxFunding:text(data,"maxFunding")===""?null:number(data,"maxFunding"),
+      maxDeposit:number(data,"maxDeposit"),maxMissPenalty:number(data,"maxMissPenalty"),
+      minProviderViolationPenalty:number(data,"minProviderViolationPenalty"),allowUncoveredDeposit:checked(data,"allowUncoveredDeposit"),
+      maxHorizonBlocks:number(data,"maxHorizonBlocks"),maxPaymentBlocks:number(data,"maxPaymentBlocks"),
+      maxCloseWindow:number(data,"maxCloseWindow"),minFilingBlocks:number(data,"minFilingBlocks"),minResponseWaitMs:number(data,"minResponseWaitMs"),
+    },
+  };
 }
 export function paidServeFields():string {
   return `<h2>Paid Serve</h2><p>Start Serve with the matching Fetch resource, then approve its standing paid policy. The client pays and the provider performs the work. A provider deposit requires an owner-delegated coin of the exact amount with a deposit scope covering the offer. Penalties go to the counterparty up to the amount of the deposit.</p><form id="paid-serve">${paidPolicyFields()}<button>Approve standing paid policy</button></form>`;

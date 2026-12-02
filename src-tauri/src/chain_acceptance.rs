@@ -29,7 +29,7 @@ fn policy(devnet: &Devnet) -> PaidPolicyInput {
         min_response_wait_ms: 7500,
         grace_blocks: 16,
         jobs_per_channel: 10,
-        client_deposit: 0,
+        client_deposit: 1,
         client_understatement_penalty: 0,
         client_missed_turn_penalty: 0,
         provider_deposit: 101,
@@ -246,17 +246,21 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     eprintln!(
         "real-chain fixture: native and passkey owner delegations finalized through the same SDK"
     );
-    let mut deposit_required = policy.clone();
-    deposit_required.client_deposit = 1;
     alice
         .configure_paid_serve(
             revision,
             PaidServeInput {
-                policy: deposit_required,
+                policy: policy.clone(),
             },
         )
         .await
         .unwrap();
+    let approved = al.coordinator.paid_policy().await.unwrap().unwrap();
+    assert_eq!(
+        approved.policy,
+        crate::paid::standing_policy(&policy).unwrap()
+    );
+    assert_eq!(approved.revision.0, 1);
     let addresses = ast
         .bound_addresses
         .iter()
@@ -270,6 +274,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             provider: alice.status().await.unwrap().identity.provider_address,
             addresses,
             assurance: RequiredAssurance::ProducerSigned,
+            acceptance: Default::default(),
             timeout_seconds: 60,
             policy: client_policy(&policy),
         }],
@@ -302,21 +307,11 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         refusal.to_string(),
         "the offer asks this client for a 1 deposit, more than the 0 it allows (--max-deposit). Nothing was paid."
     );
-    alice
-        .configure_paid_serve(
-            alice.provider_view().await.unwrap().revision,
-            PaidServeInput {
-                policy: policy.clone(),
-            },
-        )
-        .await
-        .unwrap();
-    let approved = al.coordinator.paid_policy().await.unwrap().unwrap();
-    assert_eq!(
-        approved.policy,
-        crate::paid::standing_policy(&policy).unwrap()
-    );
-    assert_eq!(approved.revision.0, 2);
+    pool.providers[0].acceptance.max_deposit = policy.client_deposit;
+    pool.providers[0].acceptance.max_funding =
+        Some(policy.fixed_price * policy.jobs_per_channel + policy.client_deposit);
+    pool.providers[0].acceptance.min_provider_violation_penalty = policy.provider_violation_penalty;
+    bob.save_paid_pool(pool.clone()).await.unwrap();
     let target = sealing_while(&mut devnet, bl.clients.target(&bl, &request.client))
         .await
         .unwrap();
@@ -391,6 +386,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             .any(|event| matches!(event,ExecutionEvent::Finished{run_id} if run_id==&id))
     );
     pool.providers[0].timeout_seconds = 90;
+    pool.providers[0].acceptance.max_funding = Some(0);
     bob.save_paid_pool(pool.clone()).await.unwrap();
     let replacement = sealing_while(&mut devnet, bl.clients.target(&bl, &request.client))
         .await
@@ -474,6 +470,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         policy.fixed_price * policy.jobs_per_channel
     );
     assert_eq!(terms.side[Side::B.index()].deposit, policy.provider_deposit);
+    assert_eq!(terms.side[Side::A.index()].deposit, policy.client_deposit);
     let completed_terminal = session
         .with_state(|state| {
             assert_eq!(state.jobs().len(), 0);

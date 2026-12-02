@@ -114,7 +114,7 @@ pub enum ExecutionEvent {
     Failed { run_id: String, message: String },
     Cancelled { run_id: String },
 }
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "kebab-case")]
@@ -278,7 +278,7 @@ pub struct AccessView {
     pub allowances: Vec<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -346,7 +346,7 @@ pub struct PaidFetchLimitsInput {
     pub max_encoded_prepared_input: u32,
     pub execution_timeout_ms: u64,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -357,7 +357,28 @@ pub struct PaidClientPolicyInput {
     pub presentation: FetchPresentation,
     pub fixed_price: u64,
 }
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop", derive(TS))]
+#[cfg_attr(feature = "desktop", ts(export))]
+#[serde(
+    remote = "hellas_sdk::daemon_config::PaidAcceptance",
+    default = "hellas_sdk::daemon_config::PaidAcceptance::default",
+    rename_all = "camelCase",
+    deny_unknown_fields
+)]
+struct PaidAcceptanceInput {
+    max_payment_blocks: std::num::NonZeroU64,
+    max_close_window: u64,
+    max_horizon_blocks: u64,
+    max_funding: Option<u64>,
+    max_deposit: u64,
+    max_miss_penalty: u64,
+    min_filing_blocks: u64,
+    min_response_wait_ms: std::num::NonZeroU64,
+    min_provider_violation_penalty: u64,
+    allow_uncovered_deposit: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -365,6 +386,9 @@ pub struct PaidProviderInput {
     pub provider: String,
     pub addresses: Vec<String>,
     pub assurance: RequiredAssurance,
+    #[serde(default, with = "PaidAcceptanceInput")]
+    #[cfg_attr(feature = "desktop", ts(as = "PaidAcceptanceInput"))]
+    pub acceptance: hellas_sdk::daemon_config::PaidAcceptance,
     pub timeout_seconds: u64,
     pub policy: PaidClientPolicyInput,
 }

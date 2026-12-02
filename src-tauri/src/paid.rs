@@ -219,6 +219,38 @@ pub fn save_pool(directory: &Path, input: PaidPoolInput) -> anyhow::Result<()> {
     vault::write(&pool_path(directory, &input.id)?, &input)
 }
 
+pub(crate) fn pool(directory: &Path, id: &str) -> anyhow::Result<PaidPoolInput> {
+    Ok(
+        vault::read(&pool_path(directory, id)?)?.unwrap_or_else(|| PaidPoolInput {
+            id: id.to_owned(),
+            providers: vec![],
+        }),
+    )
+}
+
+pub(crate) fn save_provider(
+    directory: &Path,
+    id: &str,
+    input: PaidProviderInput,
+    expected: Option<&PaidProviderInput>,
+) -> anyhow::Result<()> {
+    let mut pool = pool(directory, id)?;
+    let slot = pool
+        .providers
+        .iter_mut()
+        .find(|p| p.provider == input.provider);
+    ensure!(
+        slot.as_deref() == expected,
+        "paid provider settings changed; load the saved settings before editing"
+    );
+    if let Some(slot) = slot {
+        *slot = input;
+    } else {
+        pool.providers.push(input);
+    }
+    save_pool(directory, pool)
+}
+
 pub fn validate_serve(input: &PaidServeInput) -> anyhow::Result<()> {
     standing_policy(&input.policy)?;
     WorkConfig::validate_profile(&profile(&input.policy.chain)?)?;

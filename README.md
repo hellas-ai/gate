@@ -128,11 +128,14 @@ enrollment and the Apple policy on quote, funding and reconnect, including
 retained channels. Node IDs alone are rejected.
 
 Run declares its selected target through Configure/Watch. HTTP and Run use the
-same channel owner and payer acceptance limits. The daemon accepts zero client
-deposit, up to 100 jobs of funding at the quoted price, a horizon of up to
-100,000 blocks and a minimum response wait of 7.5 seconds. Its minimum provider
-violation penalty is zero. The pinned daemon applies these limits to every paid
-backend. Paid Serve defaults to a channel lifetime of 10,000 blocks. Clients select a named route and
+same channel owner and the acceptance limits saved for that provider in the
+paid pool. To edit a provider, enter its pool name and address and choose **Load saved provider**.
+Set the maximum funding, client deposit and missed-turn penalty,
+minimum provider violation penalty, and whether to accept uncovered provider
+collateral. A blank funding limit allows the deposit limit plus 100 jobs at the
+quoted price. Zero prevents new funding. The pool also bounds the channel
+horizon, payment and close windows, and sets minimum filing and response times.
+Paid Serve defaults to a channel lifetime of 10,000 blocks. Clients select a named route and
 HTTP or Responses presentation. The SDK currently prepares the Fetch contract
 from the grant's admitted policy or the paid provider's quoted policy, refusing
 ambiguous admissions. These paths do not independently pin a buyer-named

@@ -181,6 +181,7 @@ impl Clients {
                             .iter()
                             .map(|address| address.parse())
                             .collect::<Result<_, _>>()?,
+                        acceptance: Box::new(selected.acceptance),
                         timeout_seconds: Some(selected.timeout_seconds),
                         provider: selected.provider,
                         chain: Some(snapshot.profile.to_file()),
