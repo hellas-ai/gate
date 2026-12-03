@@ -2,8 +2,17 @@
 
 export type AllowanceInput = { resource: string, requestsPerDay: number, 
 /**
- * Charged after each request from the vendor's reported usage. Required
- * for a metered resource (Responses, or HTTP with accounting), absent
- * for any other.
+ * Uncached input tokens, charged after each request from the vendor's
+ * reported usage. Required for a metered resource (Responses, or HTTP
+ * with accounting), absent for any other.
  */
-inputTokensPerDay: number | null, maxInFlight: number, };
+inputTokensPerDay: number | null, 
+/**
+ * Input the vendor served from its prompt cache; required exactly when
+ * `input_tokens_per_day` is.
+ */
+cachedInputTokensPerDay: number | null, 
+/**
+ * Jobs at once, 1 to 16.
+ */
+maxInFlight: number, };

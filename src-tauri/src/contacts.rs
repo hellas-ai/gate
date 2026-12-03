@@ -498,6 +498,7 @@ pub async fn quota(local: &LocalNode, id: &str) -> anyhow::Result<QuotaView> {
         revision: definition.revision.0,
         requests_per_day: daily(&definition.limits, Meter::Requests),
         input_tokens_per_day: daily(&definition.limits, Meter::InputTokens),
+        cached_input_tokens_per_day: daily(&definition.limits, Meter::CachedInputTokens),
         max_in_flight: definition.max_in_flight.get(),
     })
 }
@@ -522,20 +523,23 @@ pub async fn set_quota(
     else {
         anyhow::bail!("invalid budget status");
     };
-    // A metered share keeps both daily limits; an unmetered one takes no tokens.
+    // A metered share keeps all three daily limits; an unmetered one takes no tokens.
     let metered = daily(&definition.limits, Meter::InputTokens).is_some();
-    ensure!(
-        metered == input.input_tokens_per_day.is_some(),
-        "{}",
-        if metered {
-            "this share is metered: keep an input-token quota"
-        } else {
-            "this share reports no token usage, so it takes no input-token quota"
+    let tokens = match (
+        input.input_tokens_per_day,
+        input.cached_input_tokens_per_day,
+    ) {
+        (Some(uncached), Some(cached)) if metered => Some((uncached, cached)),
+        (None, None) if !metered => None,
+        _ if metered => {
+            anyhow::bail!("this share is metered: keep its uncached and cached input-token quotas")
         }
-    );
-    let limits = daily_limits(input.requests_per_day, input.input_tokens_per_day)?;
+        _ => anyhow::bail!("this share reports no token usage, so it takes no input-token quota"),
+    };
+    let limits = daily_limits(input.requests_per_day, tokens)?;
     if daily(&definition.limits, Meter::Requests) == Some(input.requests_per_day)
         && daily(&definition.limits, Meter::InputTokens) == input.input_tokens_per_day
+        && daily(&definition.limits, Meter::CachedInputTokens) == input.cached_input_tokens_per_day
         && definition.max_in_flight == concurrency
     {
         return Ok(());
@@ -547,7 +551,11 @@ pub async fn set_quota(
         definition.revision.0
     );
     definition.limits.retain(|l| {
-        l.window != Window::Day || !matches!(l.meter, Meter::Requests | Meter::InputTokens)
+        l.window != Window::Day
+            || !matches!(
+                l.meter,
+                Meter::Requests | Meter::InputTokens | Meter::CachedInputTokens
+            )
     });
     definition.limits.extend(limits);
     definition.max_in_flight = concurrency;
@@ -561,21 +569,24 @@ pub async fn set_quota(
     Ok(())
 }
 
-/// Hellas lets a grant's jobs in flight, plus its jobs that ended without
-/// verified usage today, reach three (`MAX_UNVERIFIED_PER_DAY`), so a share
-/// never runs more than three jobs at once.
-pub const MAX_SHARE_IN_FLIGHT: u16 = 3;
+/// The most jobs at once Gate offers a share. Each job that fails without
+/// verified usage can cost the owner up to one context window, and Hellas
+/// allows at most max(N, 3) such jobs per grant per day. Gate-managed
+/// accounts run at least this many jobs, so a share's limit is never
+/// silently capped by its account.
+pub const MAX_SHARE_IN_FLIGHT: u16 = 16;
 
 fn concurrency(max_in_flight: u16) -> anyhow::Result<NonZeroU16> {
     ensure!(
         (1..=MAX_SHARE_IN_FLIGHT).contains(&max_in_flight),
-        "concurrent requests must be 1 to {MAX_SHARE_IN_FLIGHT}: Hellas runs at most {MAX_SHARE_IN_FLIGHT} jobs at once for a share"
+        "jobs at once must be 1 to {MAX_SHARE_IN_FLIGHT}"
     );
     NonZeroU16::new(max_in_flight).context("concurrency must be positive")
 }
 
 /// A metered resource reports usage (Responses, or HTTP with accounting) and
-/// is shared with requests and input tokens per day; any other with requests only.
+/// is shared with requests, uncached and cached input tokens per day; any
+/// other with requests only.
 pub(crate) fn resource_grant(
     document: &hellas_sdk::daemon_config::Document,
     allowance: AllowanceInput,
@@ -595,24 +606,30 @@ pub(crate) fn resource_grant(
     };
     let requests =
         NonZeroU64::new(allowance.requests_per_day).context("requests per day must be positive")?;
-    let (limits, quota) = match (metered, allowance.input_tokens_per_day) {
-        (true, Some(tokens)) => (
+    let tokens = (
+        allowance.input_tokens_per_day,
+        allowance.cached_input_tokens_per_day,
+    );
+    let (limits, quota) = match (metered, tokens) {
+        (true, (Some(uncached), Some(cached))) => (
             vec![],
             Some(hellas_share::MeteredQuota {
                 requests_per_day: requests,
-                input_tokens_per_day: NonZeroU64::new(tokens)
+                input_tokens_per_day: NonZeroU64::new(uncached)
                     .context("input tokens per day must be positive")?,
+                cached_input_tokens_per_day: NonZeroU64::new(cached)
+                    .context("cached input tokens per day must be positive")?,
             }),
         ),
-        (true, None) => anyhow::bail!(
-            "resource {} is metered: share it with input tokens per day as well as requests per day",
+        (true, _) => anyhow::bail!(
+            "resource {} is metered: share it with requests, uncached input tokens and cached input tokens per day",
             allowance.resource
         ),
-        (false, Some(_)) => anyhow::bail!(
-            "resource {} reports no token usage, so it takes no input-token quota; leave input tokens per day blank",
+        (false, (None, None)) => (daily_limits(requests.get(), None)?, None),
+        (false, _) => anyhow::bail!(
+            "resource {} reports no token usage, so it takes no input-token quotas; leave them blank",
             allowance.resource
         ),
-        (false, None) => (daily_limits(requests.get(), None)?, None),
     };
     Ok(hellas_share::ResourceGrant {
         limits,
@@ -624,16 +641,22 @@ pub(crate) fn resource_grant(
     })
 }
 
-/// The daily limits a quota edit sets: requests, and for a metered share input
-/// tokens, which are charged after each request from the reported usage.
-fn daily_limits(requests: u64, input_tokens: Option<u64>) -> anyhow::Result<Vec<Limit>> {
+/// The daily limits a quota edit sets: requests, and for a metered share
+/// uncached and cached input tokens, charged after each request from the
+/// reported usage.
+fn daily_limits(requests: u64, input_tokens: Option<(u64, u64)>) -> anyhow::Result<Vec<Limit>> {
     ensure!(requests > 0, "requests per day must be positive");
     ensure!(
-        input_tokens != Some(0),
+        input_tokens.is_none_or(|(uncached, cached)| uncached > 0 && cached > 0),
         "input tokens per day must be positive"
     );
     Ok(std::iter::once((Meter::Requests, requests))
-        .chain(input_tokens.map(|amount| (Meter::InputTokens, amount)))
+        .chain(input_tokens.into_iter().flat_map(|(uncached, cached)| {
+            [
+                (Meter::InputTokens, uncached),
+                (Meter::CachedInputTokens, cached),
+            ]
+        }))
         .map(|(meter, amount)| Limit::new(meter, Window::Day, amount))
         .collect())
 }
@@ -659,7 +682,7 @@ mod tests {
     use crate::{state::AppState, vault::Vault};
 
     #[test]
-    fn a_metered_share_needs_both_daily_quotas_and_at_most_three_jobs_at_once() {
+    fn a_metered_share_needs_three_daily_quotas_and_at_most_sixteen_jobs_at_once() {
         let mut document = hellas_sdk::daemon_config::Document::default();
         for change in [
             ProviderChange::Codex {
@@ -707,39 +730,49 @@ mod tests {
             ],
         )
         .unwrap();
-        let allowance = |resource: &str, tokens: Option<u64>, max_in_flight| AllowanceInput {
-            resource: resource.into(),
-            requests_per_day: 100,
-            input_tokens_per_day: tokens,
-            max_in_flight,
-        };
-        let chat = resource_grant(&document, allowance("chat", Some(1_000_000), 3)).unwrap();
+        let allowance =
+            |resource: &str, tokens: Option<(u64, u64)>, max_in_flight| AllowanceInput {
+                resource: resource.into(),
+                requests_per_day: 100,
+                input_tokens_per_day: tokens.map(|(uncached, _)| uncached),
+                cached_input_tokens_per_day: tokens.map(|(_, cached)| cached),
+                max_in_flight,
+            };
+        let chat = resource_grant(&document, allowance("chat", Some((1_000, 10_000)), 9)).unwrap();
         assert_eq!(
             chat.quota,
             Some(hellas_share::MeteredQuota {
                 requests_per_day: 100.try_into().unwrap(),
-                input_tokens_per_day: 1_000_000.try_into().unwrap(),
+                input_tokens_per_day: 1_000.try_into().unwrap(),
+                cached_input_tokens_per_day: 10_000.try_into().unwrap(),
             })
         );
+        assert_eq!(chat.max_in_flight.get(), 9);
+        // The account runs as many jobs as the largest share, so none is capped by it.
+        assert_eq!(document.backends["codex/responses"].max_in_flight.get(), 16);
         assert!(chat.limits.is_empty());
+        let mut uncached_only = allowance("chat", Some((1_000, 10_000)), 1);
+        uncached_only.cached_input_tokens_per_day = None;
+        for missing in [allowance("chat", None, 1), uncached_only] {
+            assert_eq!(
+                resource_grant(&document, missing)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                "resource chat is metered: share it with requests, uncached input tokens and cached input tokens per day"
+            );
+        }
         assert_eq!(
-            resource_grant(&document, allowance("chat", None, 1))
+            resource_grant(&document, allowance("chat", Some((1_000, 10_000)), 17))
                 .err()
                 .unwrap()
                 .to_string(),
-            "resource chat is metered: share it with input tokens per day as well as requests per day"
-        );
-        assert_eq!(
-            resource_grant(&document, allowance("chat", Some(1_000_000), 4))
-                .err()
-                .unwrap()
-                .to_string(),
-            "concurrent requests must be 1 to 3: Hellas runs at most 3 jobs at once for a share"
+            "jobs at once must be 1 to 16"
         );
         let page = resource_grant(&document, allowance("page", None, 1)).unwrap();
         assert_eq!(page.quota, None);
         assert_eq!(page.limits, [Limit::new(Meter::Requests, Window::Day, 100)]);
-        assert!(resource_grant(&document, allowance("page", Some(10), 1)).is_err());
+        assert!(resource_grant(&document, allowance("page", Some((10, 10)), 1)).is_err());
     }
     use hellas_authority::node::SessionKey;
     #[tokio::test(flavor = "multi_thread")]
@@ -817,6 +850,7 @@ mod tests {
                 resource: "a".into(),
                 requests_per_day: 2,
                 input_tokens_per_day: None,
+                cached_input_tokens_per_day: None,
                 max_in_flight: 1,
             }],
             period: crate::period::Period::Week,

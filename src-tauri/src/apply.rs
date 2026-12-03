@@ -52,7 +52,10 @@ impl Step {
                 input.requests_per_day,
                 input
                     .input_tokens_per_day
-                    .map_or(String::new(), |n| format!(", {n} input tokens/day")),
+                    .zip(input.cached_input_tokens_per_day)
+                    .map_or(String::new(), |(uncached, cached)| format!(
+                        ", {uncached} uncached and {cached} cached input tokens/day"
+                    )),
                 input.max_in_flight
             ),
             Self::PaidServe(_) => "Approve standing paid terms".into(),
@@ -132,12 +135,13 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
         ensure!(
             quota.requests_per_day > 0
                 && quota.input_tokens_per_day != Some(0)
+                && quota.cached_input_tokens_per_day != Some(0)
                 && quota.max_in_flight > 0,
             "quota and concurrency must be positive"
         );
         ensure!(
             quota.max_in_flight <= contacts::MAX_SHARE_IN_FLIGHT,
-            "concurrency must be at most {}: Hellas runs at most that many jobs at once for a share",
+            "jobs at once must be 1 to {}",
             contacts::MAX_SHARE_IN_FLIGHT
         );
     }
@@ -202,11 +206,11 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
             )?;
         }
         if let Some(old) = snapshot.document.backends.get(&id) {
-            candidate
+            let backend = candidate
                 .backends
                 .get_mut(&id)
-                .context("backend was not created")?
-                .max_in_flight = old.max_in_flight;
+                .context("backend was not created")?;
+            backend.max_in_flight = backend.max_in_flight.max(old.max_in_flight);
         }
     }
     provider_setup::resources(&mut candidate, document.resources)?;

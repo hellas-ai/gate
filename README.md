@@ -86,10 +86,15 @@ maximum request body size and maximum streamed event count. The output-token
 cap may not exceed the streamed event count. Built-in tools that bill more
 than tokens (image generation, code containers) are refused unless you tick
 **Allow fee-bearing built-in tools**. A new resource starts from Hellas's
-default limits. Contacts shows these bounds when you choose resources for a
-friend. Each share sets requests per day; a metered resource (Responses, or
-HTTP with accounting) also needs input tokens per day. A share runs at most
-three requests at once.
+default limits, sized for coding agents (8 MiB requests, 32,768 streamed
+events and output tokens). Contacts shows these bounds when you choose
+resources for a friend. Each share sets requests per day; a metered resource
+(Responses, or HTTP with accounting) also needs uncached and cached input
+tokens per day (cached input is prompt-cache hits, most of a coding agent's
+input). A share runs 1 to 16 jobs at once (default 8). Each job that fails
+without verified usage can cost up to one context window, and at most
+max(N, 3) such jobs run per day. Gate gives each account at least 16 jobs at
+once so a share's limit is never capped by its account.
 Invalid settings leave the previous configuration serving. One daemon serves
 authorized and paid work.
 

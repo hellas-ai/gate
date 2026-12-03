@@ -10,7 +10,7 @@ export function resourceForm(defaults: ResponsesLimitsInput, current?: ResourceI
     ${select("kind", "Resource type", [["http", "HTTP(S)"], ["openAi", "Responses"]], current?.resource.kind)}
     <fieldset data-kind="openAi" ${responses ? "" : "hidden disabled"}>
       ${field("model", "Allowed model", responses?.model)}
-      ${field("tokens", "Maximum output tokens (no more than the streamed events)", String(responses?.maxOutputTokens ?? 1024), "number")}
+      ${field("tokens", "Maximum output tokens (no more than the streamed events)", String(responses?.maxOutputTokens ?? limits.maxOutputEvents), "number")}
       ${field("bodyBytes", "Maximum request body bytes", String(limits.maxRequestBodyBytes), "number")}
       ${field("events", "Maximum streamed events", String(limits.maxOutputEvents), "number")}
       <label><input name="feeBearingTools" type="checkbox" ${responses?.allowFeeBearingTools ? "checked" : ""}>Allow fee-bearing built-in tools (image generation, code containers)</label>
@@ -46,14 +46,16 @@ export function resourceSummary(input: ResourceInput): string {
 }
 
 export function shareResource(input: ResourceInput, index: number): string {
-  // A metered (Responses) share always carries a daily input-token quota,
-  // charged after each request from the reported usage.
+  // A metered (Responses) share always carries daily uncached and cached
+  // input-token quotas, charged after each request from the reported usage.
+  // Cached input is a vendor discount (about a tenth of the price), hence ten times the allowance.
   const tokens = input.resource.kind === "openAi"
-    ? `<label>Input tokens per day<input name="tokens-${index}" type="number" value="1000000" required disabled></label>`
+    ? `<label>Uncached input tokens per day<input name="tokens-${index}" type="number" value="200000000" required disabled></label>` +
+      `<label>Cached input tokens per day (prompt-cache hits; most of a coding agent's input)<input name="cached-${index}" type="number" value="2000000000" required disabled></label>`
     : "";
-  return `<fieldset><legend><label><input name="resources" data-quota="quota-${index}" data-tokens="tokens-${index}" type="checkbox" value="${e(input.name)}">${e(input.name)}</label></legend>
+  return `<fieldset><legend><label><input name="resources" data-quota="quota-${index}" data-tokens="tokens-${index}" data-cached="cached-${index}" type="checkbox" value="${e(input.name)}">${e(input.name)}</label></legend>
     <p>${resourceSummary(input)}</p>
-    <label>Requests per day<input name="quota-${index}" type="number" value="100" required disabled></label>${tokens}</fieldset>`;
+    <label>Requests per day<input name="quota-${index}" type="number" value="5000" required disabled></label>${tokens}</fieldset>`;
 }
 
 export function shareAllowances(data: FormData, resources: ResourceInput[]): AllowanceInput[] {
@@ -61,7 +63,8 @@ export function shareAllowances(data: FormData, resources: ResourceInput[]): All
   const concurrency = number(data, "concurrency");
   return resources.flatMap((r, i) => selected.has(r.name) ? [{
     resource: r.name, requestsPerDay: number(data, `quota-${i}`),
-    inputTokensPerDay: r.resource.kind === "openAi" ? number(data, `tokens-${i}`) : null, maxInFlight: concurrency,
+    inputTokensPerDay: r.resource.kind === "openAi" ? number(data, `tokens-${i}`) : null,
+    cachedInputTokensPerDay: r.resource.kind === "openAi" ? number(data, `cached-${i}`) : null, maxInFlight: concurrency,
   }] : []);
 }
 
@@ -72,7 +75,7 @@ export function updateResourceFields(event: Event): void {
       fields.disabled = fields.hidden = fields.dataset.kind !== input.value;
     }
   } else if (input.form?.id === "share" && input instanceof HTMLInputElement && input.dataset.quota) {
-    for (const name of [input.dataset.quota, input.dataset.tokens ?? ""]) {
+    for (const name of [input.dataset.quota, input.dataset.tokens ?? "", input.dataset.cached ?? ""]) {
       const field = input.form.elements.namedItem(name);
       if (field instanceof HTMLInputElement) field.disabled = !input.checked;
     }

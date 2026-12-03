@@ -198,10 +198,17 @@ fn put(
 ) -> anyhow::Result<()> {
     hellas_rpc::protocol::invocation::fetch::FetchRoutePolicy::sealed_route(&service, &method)?;
     let name = route_id(&service, &method);
+    // The account's jobs at once bound every share of it, so it runs at
+    // least as many as the largest share Gate offers; a larger value set
+    // elsewhere stays.
+    let least = std::num::NonZeroUsize::from(
+        std::num::NonZeroU16::new(crate::contacts::MAX_SHARE_IN_FLIGHT)
+            .context("share concurrency bound")?,
+    );
     let max_in_flight = document
         .backends
         .get(&name)
-        .map_or(8.try_into()?, |b| b.max_in_flight);
+        .map_or(least, |b| b.max_in_flight.max(least));
     document.backends.insert(
         name,
         Backend {
@@ -460,12 +467,12 @@ mod tests {
         else {
             unreachable!()
         };
-        *max_output_tokens = 4097;
+        *max_output_tokens = 32_769;
         assert_eq!(
             resources(&mut document, vec![too_long])
                 .unwrap_err()
                 .to_string(),
-            "resource chat: maximum output tokens (4097) must not exceed maximum streamed events (4096)"
+            "resource chat: maximum output tokens (32769) must not exceed maximum streamed events (32768)"
         );
         resources(&mut document, vec![resource.clone()]).unwrap();
         let DaemonResourceKind::Responses { responses, .. } = &document.resources[0].kind else {

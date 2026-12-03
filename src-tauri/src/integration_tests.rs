@@ -197,6 +197,7 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
                 resource: "responses".into(),
                 requests_per_day: 2,
                 input_tokens_per_day: Some(5_000),
+                cached_input_tokens_per_day: Some(50_000),
                 max_in_flight: 1,
             }],
             period: crate::period::Period::Week,
@@ -208,6 +209,7 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
     let quota = alice.quota(&shared.allowances[0]).await.unwrap();
     assert_eq!(quota.requests_per_day, Some(2));
     assert_eq!(quota.input_tokens_per_day, Some(5_000));
+    assert_eq!(quota.cached_input_tokens_per_day, Some(50_000));
     let bundle = contacts::export(a.path(), &local, &shared.id)
         .await
         .unwrap();
@@ -577,6 +579,7 @@ async fn grant_https(
                 resource: "page".into(),
                 requests_per_day: 3,
                 input_tokens_per_day: None,
+                cached_input_tokens_per_day: None,
                 max_in_flight: 1,
             }],
             period: crate::period::Period::Week,
@@ -1271,6 +1274,7 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
         expected_revision: quota.revision,
         requests_per_day: 1,
         input_tokens_per_day: None,
+        cached_input_tokens_per_day: None,
         max_in_flight: 1,
     };
     alice.set_quota(edit.clone()).await.unwrap();
@@ -1290,6 +1294,7 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
             .set_quota(QuotaInput {
                 requests_per_day: 2,
                 input_tokens_per_day: None,
+                cached_input_tokens_per_day: None,
                 ..edit
             })
             .await
@@ -1321,6 +1326,7 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
             expected_revision: quota.revision,
             requests_per_day: 2,
             input_tokens_per_day: None,
+            cached_input_tokens_per_day: None,
             max_in_flight: 1,
         }],
         provider_enabled: None,
@@ -1749,6 +1755,7 @@ async fn late_auth_refusal_reports_the_share_uncertain_and_keeps_its_budgets() {
             resource: "page".into(),
             requests_per_day: 7,
             input_tokens_per_day: None,
+            cached_input_tokens_per_day: None,
             max_in_flight: 1,
         }],
         period: crate::period::Period::Week,

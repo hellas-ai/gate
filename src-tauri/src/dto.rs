@@ -274,10 +274,14 @@ pub struct ContactView {
 pub struct AllowanceInput {
     pub resource: String,
     pub requests_per_day: u64,
-    /// Charged after each request from the vendor's reported usage. Required
-    /// for a metered resource (Responses, or HTTP with accounting), absent
-    /// for any other.
+    /// Uncached input tokens, charged after each request from the vendor's
+    /// reported usage. Required for a metered resource (Responses, or HTTP
+    /// with accounting), absent for any other.
     pub input_tokens_per_day: Option<u64>,
+    /// Input the vendor served from its prompt cache; required exactly when
+    /// `input_tokens_per_day` is.
+    pub cached_input_tokens_per_day: Option<u64>,
+    /// Jobs at once, 1 to 16.
     pub max_in_flight: u16,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -548,6 +552,7 @@ pub struct QuotaInput {
     pub expected_revision: u64,
     pub requests_per_day: u64,
     pub input_tokens_per_day: Option<u64>,
+    pub cached_input_tokens_per_day: Option<u64>,
     pub max_in_flight: u16,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -604,6 +609,7 @@ pub struct QuotaView {
     pub revision: u64,
     pub requests_per_day: Option<u64>,
     pub input_tokens_per_day: Option<u64>,
+    pub cached_input_tokens_per_day: Option<u64>,
     pub max_in_flight: u16,
 }
 

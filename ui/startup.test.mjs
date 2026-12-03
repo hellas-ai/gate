@@ -143,7 +143,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
         if (command === "frontend_debug") return;
         if (command === "get_status") return { identity: { initialized: true },
           provider: { state: "running" }, gateway: { state: "stopped" } };
-        if (command === "provider_view") return { revision: 7, defaultResponseLimits: { maxRequestBodyBytes: 65536, maxOutputEvents: 4096 }, resources: [], upstreams: [] };
+        if (command === "provider_view") return { revision: 7, defaultResponseLimits: { maxRequestBodyBytes: 8388608, maxOutputEvents: 32768 }, resources: [], upstreams: [] };
         if (command === "configure_paid_serve") { changes.push(args); return {}; }
         throw new Error(`unexpected command ${command}`);
       },
