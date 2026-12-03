@@ -21,15 +21,15 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [dependencies]
-hellas-webauthn = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6", features = ["der"] }
+hellas-webauthn = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69", features = ["der"] }
 ciborium = "0.2"
 sha2 = "0.11"
-hellas-chain = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-authority = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-channel = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-executor = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6", default-features = false }
+hellas-chain = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-authority = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-channel = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-executor = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
-hellas-providers = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
+hellas-providers = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
 anyhow = "1"
 async-trait = "0.1"
 getrandom = "0.4"
@@ -39,17 +39,17 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 zeroize = "1"
 base64 = "0.23"
 futures = "0.3"
-hellas-genesis = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-auth = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-adaptors = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-store = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-share = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-attestation = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6", features = ["apple-app-attest"] }
-hellas-gateway = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-private = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6" }
-hellas-rpc = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6", features = ["host-control", "fetch", "work"] }
-hellas-sdk = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6", default-features = false }
-hellas-wire = { git = "https://github.com/hellas-ai/hellas", rev = "230b2df205584d6bcbc495c541908078141e55d6", features = ["unix"] }
+hellas-genesis = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-auth = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-adaptors = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-store = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-share = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-attestation = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69", features = ["apple-app-attest"] }
+hellas-gateway = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-private = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69" }
+hellas-rpc = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69", features = ["host-control", "fetch", "work"] }
+hellas-sdk = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69", default-features = false }
+hellas-wire = { git = "https://github.com/hellas-ai/hellas", rev = "8313aeea6582df24486eb10d208effb608e2cb69", features = ["unix"] }
 # The same bundled SQLite that hellas's Work journals compile in; history.rs
 # drives it through the C API.
 libsqlite3-sys = { version = "0.37", features = ["bundled"] }
@@ -69,6 +69,7 @@ tauri-build = { version = "2", features = [], optional = true }
 cc = "1"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 p256 = { version = "0.14", features = ["ecdsa"] }
 tempfile = "3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }

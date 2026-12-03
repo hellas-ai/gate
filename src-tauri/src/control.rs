@@ -152,21 +152,47 @@ impl LocalNode {
         self.identity.public.root.0.to_vec()
     }
     pub async fn client(&self, step_up: bool) -> anyhow::Result<Client> {
-        let key = if step_up {
-            SessionKey::Passkey(self.identity.passkey.as_ref())
+        if step_up {
+            owner_approval(self.connect(SessionKey::Passkey(self.identity.passkey.as_ref()))).await
         } else {
-            SessionKey::Node(self.identity.node.node_key())
-        };
+            Ok(self
+                .connect(SessionKey::Node(self.identity.node.node_key()))
+                .await?)
+        }
+    }
+    async fn connect(&self, key: SessionKey<'_>) -> Result<Client, hellas_wire::WireStatus> {
+        let server = "localhost".try_into().map_err(|_| {
+            hellas_wire::WireStatus::new(hellas_wire::WireCode::Internal, "invalid server name")
+        })?;
         Ok(node_control::connect_local(
             &self.socket,
             self.tls.clone(),
-            "localhost".try_into()?,
+            server,
             self.identity.public.authority,
             &self.identity.credential,
             key,
         )
         .await?
         .0)
+    }
+}
+
+/// Wait for the owner's passkey approval no longer than the host's challenge
+/// lives: a later approval cannot open the session, and dropping the wait
+/// closes the system sheet.
+async fn owner_approval<T>(
+    connect: impl std::future::Future<Output = Result<T, hellas_wire::WireStatus>>,
+) -> anyhow::Result<T> {
+    let lifetime = std::time::Duration::from_millis(MAX_CHALLENGE_LIFETIME_MS);
+    match tokio::time::timeout(lifetime, connect).await {
+        Ok(Ok(connected)) => Ok(connected),
+        Ok(Err(status)) if status.code() != hellas_wire::WireCode::DeadlineExceeded => {
+            Err(status.into())
+        }
+        _ => anyhow::bail!(
+            "owner approval timed out; approve within {} seconds",
+            lifetime.as_secs()
+        ),
     }
 }
 
@@ -322,6 +348,33 @@ pub(crate) fn check_revision(view: &hellas_sdk::daemon::View, expected: u64) -> 
 mod tests {
     use super::*;
     use crate::state::AppState;
+    #[tokio::test(start_paused = true)]
+    async fn owner_approval_times_out_with_the_challenge_and_says_so() {
+        let never = owner_approval::<()>(std::future::pending()).await;
+        let expired = owner_approval::<()>(async {
+            Err(hellas_wire::WireStatus::new(
+                hellas_wire::WireCode::DeadlineExceeded,
+                "authentication challenge expired",
+            ))
+        })
+        .await;
+        let refused = owner_approval::<()>(async {
+            Err(hellas_wire::WireStatus::new(
+                hellas_wire::WireCode::PermissionDenied,
+                "refused",
+            ))
+        })
+        .await;
+        for timed_out in [never, expired] {
+            assert!(
+                timed_out
+                    .unwrap_err()
+                    .to_string()
+                    .starts_with("owner approval timed out")
+            );
+        }
+        assert!(!refused.unwrap_err().to_string().contains("timed out"));
+    }
     #[tokio::test]
     async fn real_local_control_refuses_wrong_secret_key_and_pin_and_survives_restart() {
         let directory = tempfile::tempdir().unwrap();
