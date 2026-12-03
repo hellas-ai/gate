@@ -228,7 +228,8 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
                 responses: hellas_rpc::protocol::invocation::responses::ResponsesResource {
                     model,
                     max_output_tokens,
-                    settings: Default::default(),
+                    settings:
+                        hellas_rpc::protocol::invocation::responses::ResponsesSettings::Unrestricted,
                 },
                 limits,
             },
@@ -347,6 +348,48 @@ pub fn enabled(document: &mut Document, enabled: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_responses_resource_restricts_only_the_model_and_cap() {
+        use hellas_rpc::protocol::invocation::responses::ResponsesSettings;
+        let mut document = Document::default();
+        change(
+            &mut document,
+            ProviderChange::Codex {
+                service: "codex".into(),
+                method: "responses".into(),
+            },
+        )
+        .unwrap();
+        let resource = ResourceInput {
+            name: "chat".into(),
+            service: "codex".into(),
+            method: "responses".into(),
+            resource: ResourceKind::OpenAi {
+                model: "m".into(),
+                max_output_tokens: 64,
+                limits: Default::default(),
+            },
+        };
+        resources(&mut document, vec![resource]).unwrap();
+        let DaemonResourceKind::Responses { responses, .. } = &document.resources[0].kind else {
+            unreachable!()
+        };
+        assert_eq!(responses.settings, ResponsesSettings::Unrestricted);
+        // Admission still enforces the model and the cap; everything else is the caller's.
+        let request = br#"{"model":"m","max_output_tokens":64,"input":"hi","tools":[{"type":"web_search"}],"reasoning":{"effort":"high"},"include":["reasoning.encrypted_content"]}"#;
+        assert_eq!(responses.matches(request).unwrap(), 64);
+        assert!(
+            responses
+                .matches(br#"{"model":"other","max_output_tokens":64,"input":"hi"}"#)
+                .is_err()
+        );
+        assert!(
+            responses
+                .matches(br#"{"model":"m","max_output_tokens":65,"input":"hi"}"#)
+                .is_err()
+        );
+    }
 
     #[test]
     fn editing_a_resource_keeps_https_terms_the_form_does_not_show() {

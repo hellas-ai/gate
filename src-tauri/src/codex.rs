@@ -31,7 +31,7 @@ const ENDPOINT: &str = "https://chatgpt.com/backend-api/codex/responses";
 
 pub(crate) fn contract() -> anyhow::Result<FetchContract> {
     Ok(FetchContract::new(
-        "gate-codex-responses-1",
+        "gate-codex-responses-2",
         FetchSchema::StatelessResponsesV1,
         "gate-codex-driver-1",
         FetchEgress::FixedHttps(ENDPOINT.into()),
@@ -114,9 +114,8 @@ impl FetchAdaptorFactory for Adaptor {
     fn create(&self, call: &FetchCall) -> Result<FetchAdaptorSession, FetchAdaptorError> {
         // The Platform lens checks the signed request and forces stream and store.
         let session = self.platform.create(call)?;
-        let body = prepare(session.provider_request.body.as_bytes()).map_err(|_| {
-            FetchAdaptorError::failed("request uses a setting the Codex endpoint does not accept")
-        })?;
+        let body = prepare(session.provider_request.body.as_bytes())
+            .map_err(|_| FetchAdaptorError::failed("malformed Codex request"))?;
         Ok(FetchAdaptorSession {
             request_view: session.request_view,
             provider_request: PreparedFetchRequest::new(call, JsonBytes::new(body)),
@@ -127,27 +126,10 @@ impl FetchAdaptorFactory for Adaptor {
 
 /// Reshape a checked Platform request into the body the Codex endpoint takes:
 /// typed input items, the fields the Codex CLI always sends, and no Platform
-/// stream options.
+/// stream options. Other fields pass through; the endpoint decides what it takes.
 fn prepare(platform: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut body: serde_json::Map<String, Value> = serde_json::from_slice(platform)?;
     body.remove("stream_options");
-    ensure!(
-        body.keys().all(|key| matches!(
-            key.as_str(),
-            "model"
-                | "input"
-                | "instructions"
-                | "tools"
-                | "tool_choice"
-                | "parallel_tool_calls"
-                | "reasoning"
-                | "text"
-                | "store"
-                | "stream"
-                | "max_output_tokens"
-        )),
-        "unsupported Codex setting"
-    );
     let input = body.get_mut("input").context("missing input")?;
     if let Some(text) = input.as_str() {
         *input = json!([{"type": "message", "role": "user", "content": text}]);
@@ -166,6 +148,7 @@ fn prepare(platform: &[u8]) -> anyhow::Result<Vec<u8>> {
     body.entry("tools").or_insert(json!([]));
     body.entry("tool_choice").or_insert(json!("auto"));
     body.entry("parallel_tool_calls").or_insert(json!(false));
-    body.insert("include".into(), json!(["reasoning.encrypted_content"]));
+    body.entry("include")
+        .or_insert(json!(["reasoning.encrypted_content"]));
     Ok(serde_json::to_vec(&body)?)
 }

@@ -4,6 +4,7 @@ export const escapeHtml = (value: unknown): string => String(value).replace(/[&<
 export const text = (data: FormData, name: string): string => String(data.get(name) ?? "").trim();
 export const lines = (data: FormData, name: string): string[] => text(data, name).split(/[\n,]/).map(v => v.trim()).filter(Boolean);
 export const number = (data: FormData, name: string): number => { const value=text(data,name);const parsed=Number(value);if(!/^\d+$/.test(value)||!Number.isSafeInteger(parsed))throw new Error(`${name}: enter a nonnegative integer within the supported numeric range`);return parsed; };
+export const optionalNumber = (data: FormData, name: string): number | null => text(data, name) === "" ? null : number(data, name);
 export const checked = (data: FormData, name: string): boolean => data.has(name);
 export const field = (name: string, label: string, value = "", type = "text", required = true): string => `<label>${label}<input name="${name}" type="${type}" value="${escapeHtml(value)}" ${required ? "required" : ""}></label>`;
 export const area = (name: string, label: string, value = "", required = true): string => `<label>${label}<textarea name="${name}" ${required ? "required" : ""}>${escapeHtml(value)}</textarea></label>`;

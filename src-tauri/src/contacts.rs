@@ -229,17 +229,9 @@ pub async fn share_session(
         .allowances
         .into_iter()
         .map(|allowance| {
-            ensure!(
-                allowance.requests_per_day > 0,
-                "requests per day must be positive"
-            );
             Ok(hellas_share::ResourceGrant {
+                limits: daily_limits(allowance.requests_per_day, allowance.input_tokens_per_day)?,
                 name: Some(allowance.resource),
-                limits: vec![Limit::new(
-                    Meter::Requests,
-                    Window::Day,
-                    allowance.requests_per_day,
-                )],
                 max_in_flight: NonZeroU16::new(allowance.max_in_flight)
                     .context("max in flight must be positive")?,
                 // Pause and resume rewrite the allowance with this same ceiling.
@@ -512,11 +504,8 @@ pub async fn quota(local: &LocalNode, id: &str) -> anyhow::Result<QuotaView> {
     };
     Ok(QuotaView {
         revision: definition.revision.0,
-        requests_per_day: definition
-            .limits
-            .iter()
-            .find(|limit| limit.meter == Meter::Requests && limit.window == Window::Day)
-            .map(|limit| limit.amount),
+        requests_per_day: daily(&definition.limits, Meter::Requests),
+        input_tokens_per_day: daily(&definition.limits, Meter::InputTokens),
         max_in_flight: definition.max_in_flight.get(),
     })
 }
@@ -527,7 +516,6 @@ pub async fn set_quota(
     input: QuotaInput,
 ) -> anyhow::Result<()> {
     let id: GrantId = input.allowance.parse()?;
-    ensure!(input.requests_per_day > 0, "quota must be positive");
     let concurrency =
         NonZeroU16::new(input.max_in_flight).context("concurrency must be positive")?;
     let WorkControlReply::Status { allowance, .. } =
@@ -543,12 +531,11 @@ pub async fn set_quota(
     else {
         anyhow::bail!("invalid budget status");
     };
-    let current = definition
-        .limits
-        .iter()
-        .find(|l| l.meter == Meter::Requests && l.window == Window::Day)
-        .map(|l| l.amount);
-    if current == Some(input.requests_per_day) && definition.max_in_flight == concurrency {
+    let limits = daily_limits(input.requests_per_day, input.input_tokens_per_day)?;
+    if daily(&definition.limits, Meter::Requests) == Some(input.requests_per_day)
+        && daily(&definition.limits, Meter::InputTokens) == input.input_tokens_per_day
+        && definition.max_in_flight == concurrency
+    {
         return Ok(());
     }
     ensure!(
@@ -557,14 +544,10 @@ pub async fn set_quota(
         input.expected_revision,
         definition.revision.0
     );
-    definition
-        .limits
-        .retain(|l| l.meter != Meter::Requests || l.window != Window::Day);
-    definition.limits.push(Limit::new(
-        Meter::Requests,
-        Window::Day,
-        input.requests_per_day,
-    ));
+    definition.limits.retain(|l| {
+        l.window != Window::Day || !matches!(l.meter, Meter::Requests | Meter::InputTokens)
+    });
+    definition.limits.extend(limits);
     definition.max_in_flight = concurrency;
     definition.revision = definition
         .revision
@@ -574,6 +557,26 @@ pub async fn set_quota(
         .work(WorkControlCommand::ConfigureBudget { definition })
         .await?;
     Ok(())
+}
+
+/// The daily limits a share or quota edit sets: requests, and optionally input
+/// tokens, which are charged after each request from the reported usage.
+fn daily_limits(requests: u64, input_tokens: Option<u64>) -> anyhow::Result<Vec<Limit>> {
+    ensure!(requests > 0, "requests per day must be positive");
+    ensure!(
+        input_tokens != Some(0),
+        "input tokens per day must be positive"
+    );
+    Ok(std::iter::once((Meter::Requests, requests))
+        .chain(input_tokens.map(|amount| (Meter::InputTokens, amount)))
+        .map(|(meter, amount)| Limit::new(meter, Window::Day, amount))
+        .collect())
+}
+fn daily(limits: &[Limit], meter: Meter) -> Option<u64> {
+    limits
+        .iter()
+        .find(|limit| limit.meter == meter && limit.window == Window::Day)
+        .map(|limit| limit.amount)
 }
 
 #[cfg(test)]
@@ -663,6 +666,7 @@ mod tests {
             allowances: vec![AllowanceInput {
                 resource: "a".into(),
                 requests_per_day: 2,
+                input_tokens_per_day: None,
                 max_in_flight: 1,
             }],
             period: crate::period::Period::Week,

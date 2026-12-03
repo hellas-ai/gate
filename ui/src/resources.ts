@@ -1,5 +1,5 @@
 import type { AllowanceInput, ResourceInput, ResponsesLimitsInput } from "./types.ts";
-import { area, checked, escapeHtml as e, field, lines, number, select, text } from "./forms.ts";
+import { area, checked, escapeHtml as e, field, lines, number, optionalNumber, select, text } from "./forms.ts";
 
 export function resourceForm(defaults: ResponsesLimitsInput, current?: ResourceInput): string {
   const responses = current?.resource.kind === "openAi" ? current.resource : undefined;
@@ -44,16 +44,21 @@ export function resourceSummary(input: ResourceInput): string {
 }
 
 export function shareResource(input: ResourceInput, index: number): string {
-  return `<fieldset><legend><label><input name="resources" data-quota="quota-${index}" type="checkbox" value="${e(input.name)}">${e(input.name)}</label></legend>
+  // Responses usage reports input tokens, charged after each request; blank means no limit.
+  const tokens = input.resource.kind === "openAi"
+    ? `<label>Input tokens per day (blank: no limit)<input name="tokens-${index}" type="number" value="1000000" disabled></label>`
+    : "";
+  return `<fieldset><legend><label><input name="resources" data-quota="quota-${index}" data-tokens="tokens-${index}" type="checkbox" value="${e(input.name)}">${e(input.name)}</label></legend>
     <p>${resourceSummary(input)}</p>
-    <label>Requests per day<input name="quota-${index}" type="number" value="100" required disabled></label></fieldset>`;
+    <label>Requests per day<input name="quota-${index}" type="number" value="100" required disabled></label>${tokens}</fieldset>`;
 }
 
 export function shareAllowances(data: FormData, resources: ResourceInput[]): AllowanceInput[] {
   const selected = new Set(data.getAll("resources").map(String));
   const concurrency = number(data, "concurrency");
   return resources.flatMap((r, i) => selected.has(r.name) ? [{
-    resource: r.name, requestsPerDay: number(data, `quota-${i}`), maxInFlight: concurrency,
+    resource: r.name, requestsPerDay: number(data, `quota-${i}`),
+    inputTokensPerDay: optionalNumber(data, `tokens-${i}`), maxInFlight: concurrency,
   }] : []);
 }
 
@@ -64,7 +69,9 @@ export function updateResourceFields(event: Event): void {
       fields.disabled = fields.hidden = fields.dataset.kind !== input.value;
     }
   } else if (input.form?.id === "share" && input instanceof HTMLInputElement && input.dataset.quota) {
-    const quota = input.form.elements.namedItem(input.dataset.quota);
-    if (quota instanceof HTMLInputElement) quota.disabled = !input.checked;
+    for (const name of [input.dataset.quota, input.dataset.tokens ?? ""]) {
+      const field = input.form.elements.namedItem(name);
+      if (field instanceof HTMLInputElement) field.disabled = !input.checked;
+    }
   }
 }

@@ -180,7 +180,7 @@ async fn signed_request_uses_the_signed_in_account_and_projects_the_stream() {
 }
 
 #[test]
-fn projector_skips_unrecognised_vendor_events_and_keeps_the_terminal_strict() {
+fn projector_accepts_unrecognised_vendor_events_and_keeps_the_terminal_strict() {
     // Shapes seen live on 2026-12-03 plus invented future ones.
     let stream: String = [
         json!({"type":"response.created","safety_buffering":false,"response":{"id":"r"}}),
@@ -195,17 +195,36 @@ fn projector_skips_unrecognised_vendor_events_and_keeps_the_terminal_strict() {
     .map(|v| format!("data: {v}\n\n"))
     .collect();
     let mut projector = ResponsesProjector::default();
-    let events = projector.project(stream.as_bytes()).unwrap();
-    let [ProjectedFetch::Event(bytes)] = events.as_slice() else {
-        panic!(
-            "expected exactly the message text, got {} events",
-            events.len()
-        )
-    };
-    assert!(matches!(
-        hellas_rpc::fetch::decode_fetch_event_payload(&bytes[..]).unwrap(),
-        OutputEvent::TextDelta { channel: TextChannel::Output, delta, .. } if delta == "hi"
-    ));
+    let events: Vec<OutputEvent> = projector
+        .project(stream.as_bytes())
+        .unwrap()
+        .iter()
+        .map(|event| {
+            let ProjectedFetch::Event(bytes) = event else {
+                panic!("terminal before the end of the stream")
+            };
+            hellas_rpc::fetch::decode_fetch_event_payload(bytes).unwrap()
+        })
+        .collect();
+    // The message text arrives once, and an item it does not decompose is
+    // forwarded to the recipient rather than dropped.
+    let texts: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            OutputEvent::TextDelta {
+                channel: TextChannel::Output,
+                delta,
+                ..
+            } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["hi"]);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        OutputEvent::ProviderItem(hellas_rpc::output::ProviderItem::Done(item))
+            if item["type"] == "future_item"
+    )));
     let finished = projector.finish().unwrap();
     let [ProjectedFetch::Terminal(terminal)] = finished.as_slice() else {
         panic!("expected one terminal")

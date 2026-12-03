@@ -2,7 +2,7 @@ import "./style.css";
 import { readResource, resourceForm, resourceSummary, shareAllowances, shareResource, updateResourceFields } from "./resources.ts";
 import { api, debug } from "./api.ts";
 import type * as T from "./types.ts";
-import { escapeHtml as e, field, area, select, text, lines, number, checked, requestId, periodPicker, period, targetFields, client, approve, paidFields, paidProvider, paidServeFields, paidServe, id } from "./forms.ts";
+import { escapeHtml as e, field, area, select, text, lines, number, optionalNumber, checked, requestId, periodPicker, period, targetFields, client, approve, paidFields, paidProvider, paidServeFields, paidServe, id } from "./forms.ts";
 const element=document.querySelector<HTMLDivElement>("#app");if(!element)throw new Error("missing app");const root=element;
 root.innerHTML='<main><h1>Hellas Gate</h1><p id="error" role="alert">Connecting to local authority…</p><button data-action="retry">Retry connection</button></main>';
 type View="run"|"serve"|"contacts"|"gateway"|"history"|"settings";
@@ -113,7 +113,7 @@ async function action(button:HTMLButtonElement):Promise<void>{
   else if(action==="export-access"){if(!await approve(`Reconcile the exact prepared credential for share ${record} and export its device-bound access bundle.`))return;secret(await api.exportAccess(record),"Device access bundle");return;}
   else if(action==="revoke-share"){if(!await approve(`Revoke share ${record}, including its grant and device credential. Running work will observe revocation.`))return;await api.revokeShare(record);}
   else if(action==="pause"||action==="resume")await api.pauseAllowance(record,action==="pause");
-  else if(action==="quota"){const quota=await api.quota(record);const node=root.querySelector("#quota-edit");if(node){node.innerHTML=`<h2>Edit allowance quota</h2><p>Allowance ${e(record)}, budget revision ${quota.revision}</p><form id="quota"><input type="hidden" name="allowance" value="${e(record)}"><input type="hidden" name="revision" value="${quota.revision}">${field("requests","Requests per day",String(quota.requestsPerDay??""),"number")}${field("concurrency","Concurrent requests",String(quota.maxInFlight),"number")}<button>Save quota</button></form>`;node.scrollIntoView();}return;}
+  else if(action==="quota"){const quota=await api.quota(record);const node=root.querySelector("#quota-edit");if(node){node.innerHTML=`<h2>Edit allowance quota</h2><p>Allowance ${e(record)}, budget revision ${quota.revision}</p><form id="quota"><input type="hidden" name="allowance" value="${e(record)}"><input type="hidden" name="revision" value="${quota.revision}">${field("requests","Requests per day",String(quota.requestsPerDay??""),"number")}${field("tokens","Input tokens per day (blank: no limit)",String(quota.inputTokensPerDay??""),"number",false)}${field("concurrency","Concurrent requests",String(quota.maxInFlight),"number")}<button>Save quota</button></form>`;node.scrollIntoView();}return;}
   else if(action==="gateway-stop")await api.setGateway(false);
   else if(action==="gateway-address"){message(await api.gatewayAddress());return;}
   else if(action==="reconcile-key"){if(!await approve(`Complete issuance of prepared gateway key ${button.dataset.label}, ID ${record}, with its original expiry ${new Date(Number(button.dataset.expires)).toLocaleString()}. Reuse its exact credential.`))return;const [key,bearer]=await api.reconcileGatewayKey(record);secret(bearer,`Gateway key ${key.id}, expires ${new Date(key.expires).toLocaleString()}`);}
@@ -137,7 +137,7 @@ async function submit(form:HTMLFormElement, submitter?: HTMLElement|null):Promis
     if(!await approve(`Apply these operations at provider revision ${preview.providerRevision}:\n${preview.steps.join("\n")}\n${preview.requiresPasskey?"One owner passkey session will authorize sensitive operations.":"These operations use this device's scoped daily credential."}`,preview.requiresPasskey)){await api.discardApply(preview.id);return;}
     const report=await api.applyDocument(preview.id);await render();const node=root.querySelector("#apply-report");if(node)node.textContent=[`Applied (${report.applied.length})`,...report.applied,`Unapplied (${report.unapplied.length})`,...report.unapplied,`Outcome uncertain (${report.uncertain.length})`,...report.uncertain,report.error??"All listed operations completed",`Provider revision ${report.providerRevision}; authority revision ${report.authorityRevision??"unavailable"}`].join("\n");return;
   }
-  else if(operation==="quota")await api.setQuota({allowance:text(data,"allowance"),expectedRevision:number(data,"revision"),requestsPerDay:number(data,"requests"),maxInFlight:number(data,"concurrency")});
+  else if(operation==="quota")await api.setQuota({allowance:text(data,"allowance"),expectedRevision:number(data,"revision"),requestsPerDay:number(data,"requests"),inputTokensPerDay:optionalNumber(data,"tokens"),maxInFlight:number(data,"concurrency")});
   else if(operation==="admin-access"){if(!await approve(`Issue currently mounted administration capabilities to CLI device ${text(data,"label")}, holder ${text(data,"holder")}, lifetime ${period(data)}. Sensitive operations still require this owner passkey.`))return;secret(JSON.stringify(await api.issueAdminAccess({requestId:text(data,"requestId"),label:text(data,"label"),holder:text(data,"holder"),period:period(data)}),null,2),"CLI credential and independent TLS pin");}
   else if(operation==="endpoint"){if(!await approve(`Add/change endpoint ${text(data,"service")}/${text(data,"method")} with exact hosts ${lines(data,"hosts").join(", ")}.`))return;await api.configureProvider(provider.revision,{kind:"endpoint",service:text(data,"service"),method:text(data,"method"),hosts:lines(data,"hosts"),allowPrivateAddresses:checked(data,"private"),keys:JSON.parse(text(data,"keys"))});}
   else if(operation==="subscription-login"){
@@ -162,7 +162,7 @@ async function submit(form:HTMLFormElement, submitter?: HTMLElement|null):Promis
   else if(operation==="share"){
     const allowances=shareAllowances(data,provider.resources);
     if(!allowances.length)throw new Error("Select at least one upstream");
-    const quotas=allowances.map(a=>`${a.resource} (${a.requestsPerDay} requests/day)`).join(", ");
+    const quotas=allowances.map(a=>`${a.resource} (${a.requestsPerDay} requests/day, ${a.inputTokensPerDay??"unlimited"} input tokens/day)`).join(", ");
     if(!await approve(`Issue one device credential to person ${text(data,"contact")}, holder ${text(data,"holder")}, for ${quotas}, lifetime ${period(data)}.`))return;
     await api.share({requestId:text(data,"requestId"),contact:text(data,"contact"),holder:text(data,"holder"),allowances,period:period(data),label:text(data,"label")});
   }

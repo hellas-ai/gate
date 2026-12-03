@@ -47,8 +47,13 @@ impl Step {
             Self::RevokeShare(id) => format!("Revoke share grant and device credential {id}"),
             Self::RevokeKey(id) => format!("Revoke gateway key {id}"),
             Self::Quota(input) => format!(
-                "Set allowance {} to {} requests/day and concurrency {}",
-                input.allowance, input.requests_per_day, input.max_in_flight
+                "Set allowance {} to {} requests/day, {} input tokens/day and concurrency {}",
+                input.allowance,
+                input.requests_per_day,
+                input
+                    .input_tokens_per_day
+                    .map_or("unlimited".into(), |n| n.to_string()),
+                input.max_in_flight
             ),
             Self::PaidServe(_) => "Approve standing paid terms".into(),
             Self::PaidPool(input) => format!("Save typed paid pool {}", input.id),
@@ -125,7 +130,9 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
     for quota in &document.quotas {
         let _: hellas_auth::authority::GrantId = quota.allowance.parse()?;
         ensure!(
-            quota.requests_per_day > 0 && quota.max_in_flight > 0,
+            quota.requests_per_day > 0
+                && quota.input_tokens_per_day != Some(0)
+                && quota.max_in_flight > 0,
             "quota and concurrency must be positive"
         );
     }

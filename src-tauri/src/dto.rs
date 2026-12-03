@@ -265,6 +265,8 @@ pub struct ContactView {
 pub struct AllowanceInput {
     pub resource: String,
     pub requests_per_day: u64,
+    /// Charged after each request from the vendor's reported usage.
+    pub input_tokens_per_day: Option<u64>,
     pub max_in_flight: u16,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -557,6 +559,7 @@ pub struct QuotaInput {
     pub allowance: String,
     pub expected_revision: u64,
     pub requests_per_day: u64,
+    pub input_tokens_per_day: Option<u64>,
     pub max_in_flight: u16,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -612,6 +615,7 @@ pub struct ApplyReport {
 pub struct QuotaView {
     pub revision: u64,
     pub requests_per_day: Option<u64>,
+    pub input_tokens_per_day: Option<u64>,
     pub max_in_flight: u16,
 }
 
