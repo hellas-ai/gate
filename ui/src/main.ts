@@ -39,13 +39,13 @@ function settings():string{
 function transportSettings():string {return `<h2>Host UDP port</h2><p>Active sockets: ${e(status?.boundAddresses?.join(", ")||"not bound")}. Start Serve to edit its port. Saving applies immediately.</p><form id="listen-port">${field("port","Port (0 selects automatically)",String(status?.listenPort??0),"number")}<button ${status?.listenPort===null?"disabled":""}>Apply port</button></form><button data-action="restart">Drain and restart Gate</button>`;}
 let deviceLogin:{service:string;method:string;code:string}|null=null;
 function serve():string{
-  const upstreams=provider.upstreams.map(u=>`<article><h3>${e(u.service)} / ${e(u.method)}</h3><p>${e(u.hosts.join(", "))}</p>${u.keys.map(k=>`<p>${e(k.header)}: ${e(k.methods.join(", "))} ${e(k.origins.join(", "))} · ${e(k.paths.join(", "))}</p>`).join("")}<button data-action="remove-endpoint" data-service="${e(u.service)}" data-method="${e(u.method)}">Remove endpoint</button></article>`).join("");
+  const upstreams=provider.upstreams.map(u=>`<article><h3>${e(u.service)} / ${e(u.method)}</h3><p>${e(u.hosts.join(", "))}</p>${u.plainHttpHosts.length?`<p>Plain HTTP (no TLS): ${e(u.plainHttpHosts.join(", "))}</p>`:""}${u.keys.map(k=>`<p>${e(k.header)}: ${e(k.methods.join(", "))} ${e(k.origins.join(", "))} · ${e(k.paths.join(", "))}</p>`).join("")}<button data-action="remove-endpoint" data-service="${e(u.service)}" data-method="${e(u.method)}">Remove endpoint</button></article>`).join("");
   return `<h1>Serve</h1><p>${e(status?.provider.state)} · ${e(status?.provider.detail)}</p><button data-action="bind-apple">Bind Apple App Attest provider</button><button data-action="bind-software">Bind software provider (development, non-private)</button><button data-action="provider-start">Start</button><button data-action="provider-stop">Stop and drain</button><p>Provider address: ${e(status?.identity.providerAddress||"bind a provider first")}</p><p>Configuration revision ${provider.revision}</p>${upstreams}
   <details ${deviceLogin?"open":""}><summary>ChatGPT / Codex subscription</summary>
   ${deviceLogin?`<p>Open <strong>https://auth.openai.com/codex/device</strong> in your browser and enter <strong>${e(deviceLogin.code)}</strong> to authorize ${e(deviceLogin.service)} / ${e(deviceLogin.method)}.</p><form id="subscription-finish"><button>Finish sign-in</button></form>`:""}
   <form id="subscription-login">${field("service","Service","codex")}${field("method","Method","responses")}<button>Start device sign-in</button><button name="forget" value="1">Forget saved account</button></form></details>
   <details><summary>OpenAI Responses backend</summary><form id="openai-backend">${field("service","Service","openai")}${field("method","Method","responses")}${field("secret","API key (leave empty to keep the current key)","","password",false)}<button>Approve backend</button></form></details>
-  <details><summary>Add or change HTTP backend</summary><form id="endpoint">${field("service","Service")}${field("method","Method")}${area("hosts","Exact allowed DNS hosts") }<label><input name="private" type="checkbox">Explicitly permit private network addresses</label>${area("keys","Credential scopes (JSON array)","[]")}<p>Each scope has origins, paths, methods, header and secret. Supply the full header value, including Bearer when needed. Scopes must not overlap. This replaces the backend’s scopes; supply every secret when changing its settings. Keys are write-only.</p><button>Approve endpoint</button></form></details>
+  <details><summary>Add or change HTTP backend</summary><form id="endpoint">${field("service","Service")}${field("method","Method")}${area("hosts","Exact allowed DNS hosts") }${area("plainHttpHosts","Hosts allowed over plain HTTP, without TLS (normally none; each must be listed above)","",false)}<label><input name="private" type="checkbox">Explicitly permit private network addresses</label>${area("keys","Credential scopes (JSON array)","[]")}<p>Each scope has origins, paths, methods, header and secret. Supply the full header value, including Bearer when needed. Scopes must not overlap. This replaces the backend’s scopes; supply every secret when changing its settings. Keys are write-only.</p><button>Approve endpoint</button></form></details>
   <details open id="resource-editor"><summary>Configure resource</summary>${resourceForm(provider.defaultResponseLimits)}</details>
   <h2>Resources</h2>${provider.resources.map(r=>`<article><h3>${e(r.name)}</h3><p>${resourceSummary(r)}</p><button data-action="edit-resource" data-id="${e(r.name)}">Edit resource</button></article>`).join("")}${paidServeFields(provider.resources)}`;
 }
@@ -78,11 +78,6 @@ function updateFunding(): void {
 root.addEventListener("change",event=>{
   updateFunding();
   updateResourceFields(event);
-  const select=event.target as HTMLSelectElement;
-  if(select.name!=="offerKind"||!select.form)return;
-  for(const fields of select.form.querySelectorAll<HTMLFieldSetElement>("[data-offer]")){
-    fields.disabled=fields.hidden=fields.dataset.offer!==select.value;
-  }
 });
 root.addEventListener("click",event=>{const button=(event.target as Element).closest<HTMLButtonElement>("button");if(!button)return;if(button.form?.id==="initialize")debug("setupClicked");if(button.dataset.view){view=button.dataset.view as View;void render().catch(error);return;}if(button.dataset.action)void action(button).catch(error);});
 async function action(button:HTMLButtonElement):Promise<void>{
@@ -139,7 +134,7 @@ async function submit(form:HTMLFormElement, submitter?: HTMLElement|null):Promis
   }
   else if(operation==="quota")await api.setQuota({allowance:text(data,"allowance"),expectedRevision:number(data,"revision"),requestsPerDay:number(data,"requests"),inputTokensPerDay:optionalNumber(data,"tokens"),maxInFlight:number(data,"concurrency")});
   else if(operation==="admin-access"){if(!await approve(`Issue currently mounted administration capabilities to CLI device ${text(data,"label")}, holder ${text(data,"holder")}, lifetime ${period(data)}. Sensitive operations still require this owner passkey.`))return;secret(JSON.stringify(await api.issueAdminAccess({requestId:text(data,"requestId"),label:text(data,"label"),holder:text(data,"holder"),period:period(data)}),null,2),"CLI credential and independent TLS pin");}
-  else if(operation==="endpoint"){if(!await approve(`Add/change endpoint ${text(data,"service")}/${text(data,"method")} with exact hosts ${lines(data,"hosts").join(", ")}.`))return;await api.configureProvider(provider.revision,{kind:"endpoint",service:text(data,"service"),method:text(data,"method"),hosts:lines(data,"hosts"),allowPrivateAddresses:checked(data,"private"),keys:JSON.parse(text(data,"keys"))});}
+  else if(operation==="endpoint"){const plain=lines(data,"plainHttpHosts");if(!await approve(`Add/change endpoint ${text(data,"service")}/${text(data,"method")} with exact hosts ${lines(data,"hosts").join(", ")}. ${plain.length?`Plain HTTP, readable and alterable on the network, to: ${plain.join(", ")}.`:"HTTPS only."}`))return;await api.configureProvider(provider.revision,{kind:"endpoint",service:text(data,"service"),method:text(data,"method"),hosts:lines(data,"hosts"),plainHttpHosts:plain,allowPrivateAddresses:checked(data,"private"),keys:JSON.parse(text(data,"keys"))});}
   else if(operation==="subscription-login"){
     const service=text(data,"service"),method=text(data,"method");
     if(submitter instanceof HTMLButtonElement && submitter.name==="forget"){
@@ -172,10 +167,7 @@ async function submit(form:HTMLFormElement, submitter?: HTMLElement|null):Promis
   else if(operation==="listen-port")await api.saveListenPort(number(data,"port")||null);
   else if(operation==="paid-serve"){
     const input=paidServe(data),p=input.policy;
-    const target=p.target;
-    const terms=target.kind==="http"
-      ? `${target.service}/${target.method}, request ${target.limits.maxRequestBodyBytes} bytes, output ${target.limits.maxOutputBytes} bytes / ${target.limits.maxOutputEvents} events, timeout ${target.limits.executionTimeoutMs} ms`
-      : `shared resource ${target.resource}`;
+    const terms=`shared resource ${p.resource} on its configured terms`;
     if(!await approve(`Approve automatic paid offers for ${terms}: price ${p.fixedPrice}, ${p.jobsPerChannel} jobs per channel, up to ${p.maxOpenOffers} open offers and a lifetime of ${p.channelLifetimeBlocks} blocks. Client deposit ${p.clientDeposit}, with penalties of ${p.clientUnderstatementPenalty} for understatement and ${p.clientMissedTurnPenalty} for a missed turn. Provider deposit ${p.providerDeposit}, with penalties of ${p.providerUnderstatementPenalty} for understatement, ${p.providerViolationPenalty} for a violation and ${p.providerMissedTurnPenalty} for a missed turn. Penalties pay the counterparty. Returned provider funds ${p.redelegatePayout?"stay delegated":"return undelegated"}. Existing channels retain their signed terms.`))return;
     await api.configurePaidServe(provider.revision,input);
   }

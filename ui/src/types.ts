@@ -42,5 +42,4 @@ export type { QuotaView } from "./generated/QuotaView.ts";
 export type { PaidServeInput } from "./generated/PaidServeInput.ts";
 export type { ApiError } from "./generated/ApiError.ts";
 export type { Period } from "./generated/Period.ts";
-export type { PaidFetchLimitsInput } from "./generated/PaidFetchLimitsInput.ts";
 export type { PaidClientPolicyInput } from "./generated/PaidClientPolicyInput.ts";

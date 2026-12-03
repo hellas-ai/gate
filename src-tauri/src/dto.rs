@@ -163,7 +163,9 @@ pub enum ResourceKind {
         #[cfg_attr(feature = "desktop", ts(as = "ResponsesLimitsInput"))]
         limits: hellas_sdk::daemon_config::ResponsesLimits,
     },
-    Https {
+    /// An HTTP(S) upstream. An `http://` origin carries no TLS and must name a
+    /// host its endpoint allows over plain HTTP; `tls_roots` apply only to HTTPS.
+    Http {
         origin: String,
         paths: Vec<String>,
         methods: Vec<String>,
@@ -205,6 +207,8 @@ pub enum ProviderChange {
         service: String,
         method: String,
         hosts: Vec<String>,
+        /// Hosts, among `hosts`, the owner allows over plain HTTP. Empty by default.
+        plain_http_hosts: Vec<String>,
         allow_private_addresses: bool,
         keys: Vec<DesiredKey>,
     },
@@ -221,6 +225,7 @@ pub struct UpstreamView {
     pub service: String,
     pub method: String,
     pub hosts: Vec<String>,
+    pub plain_http_hosts: Vec<String>,
     pub keys: Vec<DesiredKey>,
 }
 #[derive(Clone, Debug, Serialize)]
@@ -333,7 +338,8 @@ pub enum FetchPresentation {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PaidPolicyInput {
     pub chain: ChainInput,
-    pub target: PaidOfferTarget,
+    /// The shared resource sold; the offer carries exactly its terms.
+    pub resource: String,
     pub compute_credit_limit: u64,
     pub delivery_credit_limit: u64,
     pub fixed_price: u64,
@@ -356,33 +362,6 @@ pub struct PaidPolicyInput {
     pub max_open_offers: u32,
     pub channel_lifetime_blocks: u64,
     pub redelegate_payout: bool,
-}
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "desktop", derive(TS))]
-#[cfg_attr(feature = "desktop", ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum PaidOfferTarget {
-    Responses {
-        resource: String,
-    },
-    Http {
-        service: String,
-        method: String,
-        limits: PaidFetchLimitsInput,
-    },
-}
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[cfg_attr(feature = "desktop", derive(TS))]
-#[cfg_attr(feature = "desktop", ts(export))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PaidFetchLimitsInput {
-    pub max_request_body_bytes: u32,
-    pub max_output_events: u32,
-    pub max_output_bytes: u64,
-    pub max_spool_bytes: u64,
-    pub max_encoded_result_frame: u32,
-    pub max_encoded_prepared_input: u32,
-    pub execution_timeout_ms: u64,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "desktop", derive(TS))]
@@ -548,6 +527,9 @@ pub struct DesiredUpstream {
     pub service: String,
     pub method: String,
     pub hosts: Vec<String>,
+    /// Hosts, among `hosts`, the owner allows over plain HTTP. Off unless listed.
+    #[serde(default)]
+    pub plain_http_hosts: Vec<String>,
     pub allow_private_addresses: bool,
     pub keys: Vec<DesiredKey>,
 }

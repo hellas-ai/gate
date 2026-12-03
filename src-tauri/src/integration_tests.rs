@@ -530,6 +530,7 @@ async fn grant_https(
                 service: "web".into(),
                 method: "get".into(),
                 hosts: vec!["127.0.0.1".into()],
+                plain_http_hosts: vec![],
                 allow_private_addresses: true,
                 keys: vec![],
             },
@@ -544,7 +545,7 @@ async fn grant_https(
                 name: "page".into(),
                 service: "web".into(),
                 method: "get".into(),
-                resource: ResourceKind::Https {
+                resource: ResourceKind::Http {
                     origin: upstream.url.clone(),
                     paths: vec!["/".into()],
                     methods: vec!["GET".into()],
@@ -594,8 +595,8 @@ async fn grant_https(
                 method: "GET".into(),
                 headers: vec![],
                 body_base64: String::new(),
-                tls: Some(hellas_rpc::http_fetch::HttpTls {
-                    roots: hellas_rpc::http_fetch::HttpTrustRoots::Certificates {
+                tls: Some(hellas_rpc::HttpTls {
+                    roots: hellas_rpc::HttpTrustRoots::Certificates {
                         der_base64: vec![upstream.root.clone()],
                     },
                     spki_sha256: vec![],
@@ -762,21 +763,18 @@ async fn independent_authorities_with_the_same_credential_id_remain_usable_after
     carol.shutdown().await.unwrap();
 }
 
-fn client_policy(policy: &PaidPolicyInput) -> PaidClientPolicyInput {
-    let (service, method, presentation) = match &policy.target {
-        PaidOfferTarget::Http {
-            service, method, ..
-        } => (service.clone(), method.clone(), FetchPresentation::Http),
-        PaidOfferTarget::Responses { .. } => (
-            "openai".into(),
-            "responses".into(),
-            FetchPresentation::Responses,
-        ),
+fn client_policy(
+    policy: &PaidPolicyInput,
+    presentation: FetchPresentation,
+) -> PaidClientPolicyInput {
+    let (service, method) = match presentation {
+        FetchPresentation::Http => ("web", "get"),
+        FetchPresentation::Responses => ("openai", "responses"),
     };
     PaidClientPolicyInput {
         chain: policy.chain.clone(),
-        service,
-        method,
+        service: service.into(),
+        method: method.into(),
         presentation,
         fixed_price: policy.fixed_price,
     }
@@ -790,9 +788,7 @@ fn paid_policy_fixture() -> PaidPolicyInput {
         .unwrap();
     PaidPolicyInput {
         chain: chain_input(&profile),
-        target: PaidOfferTarget::Responses {
-            resource: "account".into(),
-        },
+        resource: "page".into(),
         compute_credit_limit: 40,
         delivery_credit_limit: 40,
         fixed_price: 10,
@@ -819,33 +815,71 @@ fn paid_policy_fixture() -> PaidPolicyInput {
 }
 
 #[test]
-fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
+fn standing_paid_policy_sells_a_resource_on_its_own_terms() {
+    use hellas_rpc::protocol::invocation::{Admission, fetch::SharedTerms};
     let input = paid_policy_fixture();
     let mut document = hellas_sdk::daemon_config::Document::default();
-    crate::provider_setup::change(
-        &mut document,
+    for change in [
+        ProviderChange::Endpoint {
+            service: "web".into(),
+            method: "get".into(),
+            hosts: vec!["example.org".into()],
+            plain_http_hosts: vec![],
+            allow_private_addresses: false,
+            keys: vec![],
+        },
         ProviderChange::OpenAi {
             service: "openai".into(),
             method: "responses".into(),
             secret: None,
         },
-    )
-    .unwrap();
+    ] {
+        crate::provider_setup::change(&mut document, change).unwrap();
+    }
     crate::provider_setup::resources(
         &mut document,
-        vec![ResourceInput {
-            name: "account".into(),
-            service: "openai".into(),
-            method: "responses".into(),
-            resource: ResourceKind::OpenAi {
-                model: "test-model".into(),
-                max_output_tokens: 128,
-                limits: Default::default(),
+        vec![
+            ResourceInput {
+                name: "page".into(),
+                service: "web".into(),
+                method: "get".into(),
+                resource: ResourceKind::Http {
+                    origin: "https://example.org".into(),
+                    paths: vec!["/".into()],
+                    methods: vec!["GET".into()],
+                    account_backed: false,
+                    max_response_bytes: 4096,
+                    tls_roots: vec![],
+                },
             },
-        }],
+            ResourceInput {
+                name: "account".into(),
+                service: "openai".into(),
+                method: "responses".into(),
+                resource: ResourceKind::OpenAi {
+                    model: "test-model".into(),
+                    max_output_tokens: 128,
+                    limits: Default::default(),
+                },
+            },
+        ],
     )
     .unwrap();
     let policy = crate::paid::standing_policy(&input, &document).unwrap();
+    // The offer carries exactly the resource's signed terms, not a Gate-built route.
+    let page = document.resources[0]
+        .fetch_policy(&document.backends["web/get"])
+        .unwrap();
+    assert_eq!(policy.invocation_policy, page.paid_invocation_policy());
+    let [Admission::Fetch { admission }] = policy.invocation_policy.admissions.as_slice() else {
+        panic!("expected one HTTP admission");
+    };
+    let bound = admission.resource.as_ref().unwrap();
+    assert_eq!(bound.resource, page.resource);
+    assert_eq!(
+        bound.terms,
+        SharedTerms::Http(page.http.as_ref().unwrap().template())
+    );
     assert_eq!(
         policy.offers.a.cap,
         input.fixed_price * input.jobs_per_channel
@@ -855,14 +889,20 @@ fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
         policy.offers.b.penalty.violation,
         input.provider_violation_penalty
     );
+    let mut unrestricted = input.clone();
+    unrestricted.resource = "account".into();
+    assert!(
+        crate::paid::standing_policy(&unrestricted, &document)
+            .unwrap_err()
+            .to_string()
+            .contains("admits any Responses request settings, so it cannot be sold")
+    );
     let mut collateral = input.clone();
     collateral.provider_violation_penalty = input.provider_deposit + 1;
     let mut offers = input.clone();
     offers.max_open_offers = 0;
     let mut unknown = input.clone();
-    unknown.target = PaidOfferTarget::Responses {
-        resource: "absent".into(),
-    };
+    unknown.resource = "absent".into();
     let mut lifetime = input.clone();
     lifetime.channel_lifetime_blocks = hellas_chain::domain::MAX_EDGE_LIFETIME_BLOCKS + 1;
     let mut overflow = input.clone();
@@ -906,7 +946,7 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
             assurance: RequiredAssurance::ProducerSigned,
             acceptance: Default::default(),
             timeout_seconds: 1,
-            policy: client_policy(&policy),
+            policy: client_policy(&policy, FetchPresentation::Responses),
         }],
     };
     let mut desired = desired_https(app.provider_view().await.unwrap());
@@ -1011,7 +1051,7 @@ fn saving_one_provider_keeps_the_rest_of_its_pool() {
         assurance: RequiredAssurance::ProducerSigned,
         acceptance: Default::default(),
         timeout_seconds: 30,
-        policy: client_policy(&paid_policy_fixture()),
+        policy: client_policy(&paid_policy_fixture(), FetchPresentation::Responses),
     };
     let mut other = input.clone();
     other.provider = paid_address(4, 5);
@@ -1239,6 +1279,7 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
             service: "web".into(),
             method: "get".into(),
             hosts: vec!["127.0.0.1".into()],
+            plain_http_hosts: vec![],
             allow_private_addresses: true,
             keys: vec![],
         }],
@@ -1388,7 +1429,7 @@ async fn shutdown_closes_opening_for_an_admitted_run_before_paid_target_start() 
             assurance: RequiredAssurance::ProducerSigned,
             acceptance: Default::default(),
             timeout_seconds: 1,
-            policy: client_policy(&policy),
+            policy: client_policy(&policy, FetchPresentation::Responses),
         }],
     })
     .await
@@ -1467,6 +1508,7 @@ fn desired_https(view: ProviderView) -> DesiredState {
             service: "web".into(),
             method: "get".into(),
             hosts: vec!["127.0.0.1".into()],
+            plain_http_hosts: vec![],
             allow_private_addresses: true,
             keys: vec![],
         }],
@@ -1502,7 +1544,7 @@ async fn stale_resource_and_retirement_previews_refuse_before_touching_live_work
     let (mut request, share) = grant_https(&alice, &bob, &upstream, "alice", 126).await;
     let desired = desired_https(alice.provider_view().await.unwrap());
     let mut update = desired.clone();
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut update.resources[0].resource
     {
@@ -1513,7 +1555,7 @@ async fn stale_resource_and_retirement_previews_refuse_before_touching_live_work
     retire.resources.clear();
     let stale_retire = alice.preview_apply(retire).await.unwrap();
     let mut newer = desired.resources[0].clone();
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut newer.resource
     {
@@ -1799,7 +1841,7 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
     bob.initialize_software("Bob".into()).await.unwrap();
     grant_https(&alice, &bob, &upstream, "alice", 131).await;
     let mut desired = desired_https(alice.provider_view().await.unwrap());
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut desired.resources[0].resource
     {
@@ -1834,7 +1876,7 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
     };
     assert!(!active.contains(&original));
     desired.expected_provider_revision = alice.provider_view().await.unwrap().revision;
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut desired.resources[0].resource
     {
@@ -1858,7 +1900,7 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
         policy.revision.0, 3,
         "both successfully published configurations advance the revision"
     );
-    assert_eq!(policy.https.as_ref().unwrap().max_response_bytes, 16384);
+    assert_eq!(policy.http.as_ref().unwrap().max_response_bytes, 16384);
     desired.expected_provider_revision = alice.provider_view().await.unwrap().revision;
     let preview = alice.preview_apply(desired).await.unwrap();
     let again = alice.apply_document(&preview.id).await.unwrap();
@@ -1978,7 +2020,7 @@ async fn provider_editor_commits_one_document_and_never_echoes_keys() {
         name: "page".into(),
         service: "web".into(),
         method: "get".into(),
-        resource: ResourceKind::Https {
+        resource: ResourceKind::Http {
             origin: "https://example.com".into(),
             paths: vec!["/".into()],
             methods: vec!["GET".into()],
@@ -2026,6 +2068,7 @@ async fn provider_editor_commits_one_document_and_never_echoes_keys() {
                 service: "web".into(),
                 method: "get".into(),
                 hosts: vec!["example.com".into()],
+                plain_http_hosts: vec![],
                 allow_private_addresses: false,
                 keys,
             },

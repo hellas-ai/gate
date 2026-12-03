@@ -2,4 +2,8 @@
 import type { DesiredKey } from "./DesiredKey.ts";
 import type { SubscriptionSource } from "./SubscriptionSource.ts";
 
-export type DesiredUpstream = { subscription: SubscriptionSource | null, service: string, method: string, hosts: Array<string>, allowPrivateAddresses: boolean, keys: Array<DesiredKey>, };
+export type DesiredUpstream = { subscription: SubscriptionSource | null, service: string, method: string, hosts: Array<string>, 
+/**
+ * Hosts, among `hosts`, the owner allows over plain HTTP. Off unless listed.
+ */
+plainHttpHosts: Array<string>, allowPrivateAddresses: boolean, keys: Array<DesiredKey>, };

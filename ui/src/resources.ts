@@ -3,24 +3,24 @@ import { area, checked, escapeHtml as e, field, lines, number, optionalNumber, s
 
 export function resourceForm(defaults: ResponsesLimitsInput, current?: ResourceInput): string {
   const responses = current?.resource.kind === "openAi" ? current.resource : undefined;
-  const http = current?.resource.kind === "https" ? current.resource : undefined;
+  const http = current?.resource.kind === "http" ? current.resource : undefined;
   const limits = responses?.limits ?? defaults;
   return `<form id="resource">
     ${field("name", "Resource name", current?.name)}${field("service", "Configured service", current?.service)}${field("method", "Configured method", current?.method)}
-    ${select("kind", "Resource type", [["https", "HTTPS"], ["openAi", "Responses"]], current?.resource.kind)}
+    ${select("kind", "Resource type", [["http", "HTTP(S)"], ["openAi", "Responses"]], current?.resource.kind)}
     <fieldset data-kind="openAi" ${responses ? "" : "hidden disabled"}>
       ${field("model", "Allowed model", responses?.model)}
-      ${field("tokens", "Maximum output tokens", String(responses?.maxOutputTokens ?? 1024), "number")}
+      ${field("tokens", "Maximum output tokens (no more than the streamed events)", String(responses?.maxOutputTokens ?? 1024), "number")}
       ${field("bodyBytes", "Maximum request body bytes", String(limits.maxRequestBodyBytes), "number")}
       ${field("events", "Maximum streamed events", String(limits.maxOutputEvents), "number")}
     </fieldset>
-    <fieldset data-kind="https" ${responses ? "hidden disabled" : ""}>
-      ${field("origin", "HTTPS origin", http?.origin)}
+    <fieldset data-kind="http" ${responses ? "hidden disabled" : ""}>
+      ${field("origin", "Origin (https://host, or http://host:port for a host the endpoint allows over plain HTTP)", http?.origin)}
       <label><input name="accountBacked" type="checkbox" ${http?.accountBacked ? "checked" : ""}>This resource uses a provider account</label>
-      ${area("paths", "HTTPS paths", http?.paths.join("\n") ?? "/")}
-      ${field("methods", "HTTPS methods", http?.methods.join(", ") ?? "GET")}
+      ${area("paths", "Paths", http?.paths.join("\n") ?? "/")}
+      ${field("methods", "HTTP methods", http?.methods.join(", ") ?? "GET")}
       ${field("bytes", "Maximum response bytes", String(http?.maxResponseBytes ?? 1048576), "number")}
-      ${area("tlsRoots", "Optional HTTPS trust roots (base64 DER, one per line)", http?.tlsRoots.join("\n"), false)}
+      ${area("tlsRoots", "Optional trust roots for an https:// origin (base64 DER, one per line)", http?.tlsRoots.join("\n"), false)}
     </fieldset>
     <button>Save resource</button></form>`;
 }
@@ -30,7 +30,7 @@ export function readResource(data: FormData): ResourceInput {
     kind: "openAi" as const, model: text(data, "model"), maxOutputTokens: number(data, "tokens"),
     limits: {maxRequestBodyBytes: number(data, "bodyBytes"), maxOutputEvents: number(data, "events")},
   } : {
-    kind: "https" as const, origin: text(data, "origin"), paths: lines(data, "paths"), methods: lines(data, "methods"),
+    kind: "http" as const, origin: text(data, "origin"), paths: lines(data, "paths"), methods: lines(data, "methods"),
     accountBacked: checked(data, "accountBacked"), maxResponseBytes: number(data, "bytes"), tlsRoots: lines(data, "tlsRoots"),
   };
   return {name: text(data, "name"), service: text(data, "service"), method: text(data, "method"), resource};
@@ -39,7 +39,7 @@ export function readResource(data: FormData): ResourceInput {
 export function resourceSummary(input: ResourceInput): string {
   const r = input.resource;
   const route = `${e(input.service)}/${e(input.method)}`;
-  return r.kind === "https" ? `${route} · HTTPS` :
+  return r.kind === "http" ? `${route} · ${e(r.origin)}${r.origin.startsWith("http://") ? " · plain HTTP, no TLS" : ""}` :
     `${route} · ${e(r.model)} · ${r.maxOutputTokens} output tokens · ${r.limits.maxRequestBodyBytes} request bytes · ${r.limits.maxOutputEvents} streamed events`;
 }
 

@@ -618,6 +618,7 @@ mod tests {
                         service: name.into(),
                         method: "fetch".into(),
                         hosts: vec!["example.com".into()],
+                        plain_http_hosts: vec![],
                         allow_private_addresses: false,
                         keys: vec![],
                     },
@@ -634,7 +635,7 @@ mod tests {
                         name: name.into(),
                         service: name.into(),
                         method: "fetch".into(),
-                        resource: ResourceKind::Https {
+                        resource: ResourceKind::Http {
                             tls_roots: vec![],
                             origin: "https://example.com".into(),
                             paths: vec!["/".into()],

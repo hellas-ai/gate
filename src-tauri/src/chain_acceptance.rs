@@ -11,25 +11,10 @@ use hellas_sdk::kernel::{
 };
 use std::time::Duration;
 
-fn paid_limits() -> PaidFetchLimitsInput {
-    PaidFetchLimitsInput {
-        max_request_body_bytes: 64 << 10,
-        max_output_events: 4096,
-        max_output_bytes: 4 << 20,
-        max_spool_bytes: 8 << 20,
-        max_encoded_result_frame: 4 << 20,
-        max_encoded_prepared_input: 128 << 10,
-        execution_timeout_ms: 300_000,
-    }
-}
 fn policy(devnet: &Devnet) -> PaidPolicyInput {
     PaidPolicyInput {
         chain: chain_input(&devnet.profile(0)),
-        target: PaidOfferTarget::Http {
-            service: "web".into(),
-            method: "get".into(),
-            limits: paid_limits(),
-        },
+        resource: "page".into(),
         compute_credit_limit: 40,
         delivery_credit_limit: 40,
         fixed_price: 10,
@@ -279,24 +264,21 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         )
         .await
         .unwrap();
+    // Gate's Responses resources admit any request settings, which nothing
+    // would meter for a paid job, so they cannot be sold.
     let mut shared = policy.clone();
-    shared.target = PaidOfferTarget::Responses {
-        resource: "shared-model".into(),
-    };
-    let revision = alice
+    shared.resource = "shared-model".into();
+    let refusal = alice
         .configure_paid_serve(view.revision, PaidServeInput { policy: shared })
         .await
-        .unwrap()
-        .revision;
-    let published = al.coordinator.paid_policy().await.unwrap().unwrap();
-    let [hellas_rpc::protocol::invocation::Admission::Fetch { admission }] =
-        published.policy.invocation_policy.admissions.as_slice()
-    else {
-        panic!("expected one published Responses admission");
-    };
-    let resource = admission.responses.as_ref().unwrap();
-    assert_eq!(resource.terms.model, "fixture-model");
-    assert_eq!(resource.terms.max_output_tokens, 128);
+        .unwrap_err();
+    assert!(
+        refusal
+            .to_string()
+            .contains("admits any Responses request settings, so it cannot be sold"),
+        "{refusal}"
+    );
+    assert!(al.coordinator.paid_policy().await.unwrap().is_none());
     let deposit_coin = sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, None))).await;
     let native_coin =
         sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, Some(&native)))).await;
@@ -305,7 +287,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     );
     alice
         .configure_paid_serve(
-            revision,
+            alice.provider_view().await.unwrap().revision,
             PaidServeInput {
                 policy: policy.clone(),
             },
@@ -317,7 +299,6 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         approved.policy,
         crate::paid::standing_policy(&policy, &al.core().watch().0.document).unwrap()
     );
-    assert_eq!(approved.revision.0, published.revision.0 + 1);
     let addresses = ast
         .bound_addresses
         .iter()
@@ -333,7 +314,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             assurance: RequiredAssurance::ProducerSigned,
             acceptance: Default::default(),
             timeout_seconds: 60,
-            policy: client_policy(&policy),
+            policy: client_policy(&policy, FetchPresentation::Http),
         }],
     };
     bob.save_paid_pool(pool.clone()).await.unwrap();

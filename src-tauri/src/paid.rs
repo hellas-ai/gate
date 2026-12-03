@@ -5,10 +5,7 @@ use hellas_channel::model::{
     paid_policy::{OfferPolicy, OfferTiming, PaidPolicy},
     work::PaidChannelPolicy,
 };
-use hellas_rpc::protocol::invocation::{
-    Admission, InvocationPolicy, Limits,
-    fetch::{FetchAdmission, FetchLimits, FetchRoutePolicy},
-};
+use hellas_rpc::protocol::invocation::{fetch::FetchRoutePolicy, responses::ResponsesSettings};
 use hellas_sdk::{
     daemon_config::Document,
     kernel::{Penalty, PenaltyRoute, Side, SideTerms},
@@ -74,57 +71,36 @@ fn terms(input: &PaidPolicyInput) -> anyhow::Result<hellas_share::PaidTerms> {
     })
 }
 
-/// A Responses offer takes its execution terms from the named shared resource;
-/// an HTTP offer states its own Fetch limits.
+/// A paid offer is bound to one configured resource and carries exactly the
+/// terms its grant policy signs, so a buyer is held to the same model and cap,
+/// or origin, paths and TLS terms, as a friend with a share.
 pub fn standing_policy(input: &PaidPolicyInput, document: &Document) -> anyhow::Result<PaidPolicy> {
     let terms = terms(input)?;
-    let (service, method, limits) = match &input.target {
-        PaidOfferTarget::Responses { resource } => {
-            let resource = document
-                .resources
-                .iter()
-                .find(|r| &r.name == resource)
-                .context("select a configured Responses resource")?;
-            let backend = document
-                .backends
-                .get(&resource.backend)
-                .context("shared resource backend is missing")?;
-            return terms.for_resource(
-                &resource
-                    .fetch_policy(backend)
-                    .map_err(anyhow::Error::from_boxed)?,
-            );
-        }
-        PaidOfferTarget::Http {
-            service,
-            method,
-            limits,
-        } => (service, method, limits),
-    };
+    let resource = document
+        .resources
+        .iter()
+        .find(|r| r.name == input.resource)
+        .context("select a configured resource to sell")?;
+    let backend = document
+        .backends
+        .get(&resource.backend)
+        .context("shared resource backend is missing")?;
+    let resource = resource
+        .fetch_policy(backend)
+        .map_err(anyhow::Error::from_boxed)?;
+    // Paid jobs are not metered against an input-token budget, so Hellas
+    // sells only a Responses resource that restricts the request settings.
+    ensure!(
+        resource
+            .responses
+            .as_ref()
+            .is_none_or(|r| r.settings != ResponsesSettings::Unrestricted),
+        "resource {} admits any Responses request settings, so it cannot be sold: paid jobs are not metered against an input-token budget",
+        input.resource
+    );
     let policy = PaidPolicy {
         channel_policy: terms.channel_policy,
-        invocation_policy: InvocationPolicy {
-            admissions: vec![Admission::Fetch {
-                admission: FetchAdmission {
-                    contract: hellas_rpc::FetchContract::http()?,
-                    route: FetchRoutePolicy::sealed_route(service, method)?,
-                    responses: None,
-                    limits: FetchLimits {
-                        max_request_body_bytes: limits.max_request_body_bytes,
-                        max_output_events: limits.max_output_events,
-                        max_spool_bytes: limits.max_spool_bytes,
-                        max_encoded_result_frame: limits.max_encoded_result_frame,
-                        max_encoded_prepared_input: limits.max_encoded_prepared_input,
-                    },
-                },
-            }],
-            limits: Limits {
-                max_upload_bytes: u64::from(limits.max_encoded_prepared_input),
-                max_output_bytes: limits.max_output_bytes,
-                max_steps: 1,
-                execution_timeout_ms: limits.execution_timeout_ms,
-            },
-        },
+        invocation_policy: resource.paid_invocation_policy(),
         fixed_price: terms.fixed_price,
         timing: terms.timing,
         offers: terms.offers,
@@ -285,7 +261,7 @@ pub async fn configure_serve(
     session: &crate::control::Session,
     input: PaidServeInput,
 ) -> anyhow::Result<()> {
-    use hellas_auth::authority::{GrantId, Revision};
+    use hellas_auth::authority::Revision;
     use hellas_authority::model::grant::admin::WorkControlCommand;
     use hellas_sdk::daemon_config::Listener;
     let snapshot = session.view().await?;
@@ -311,30 +287,12 @@ pub async fn configure_serve(
         return Ok(());
     }
     let expected_revision = current.map_or(Revision(0), |p| p.revision);
-    match &input.policy.target {
-        PaidOfferTarget::Responses { resource } => {
-            session
-                .track(
-                    format!("Publish paid offer for shared resource {resource}"),
-                    true,
-                    hellas_share::publish_paid(
-                        &session.client,
-                        GrantId(session.authorization.as_slice().try_into()?),
-                        resource,
-                        terms(&input.policy)?,
-                        expected_revision,
-                    ),
-                )
-                .await?;
-        }
-        PaidOfferTarget::Http { .. } => {
-            session
-                .work(WorkControlCommand::SetPaidPolicy {
-                    expected_revision,
-                    policy: Box::new(policy),
-                })
-                .await?;
-        }
-    }
+    // The node refuses a policy that differs from its catalogue resource's terms.
+    session
+        .work(WorkControlCommand::SetPaidPolicy {
+            expected_revision,
+            policy: Box::new(policy),
+        })
+        .await?;
     Ok(())
 }

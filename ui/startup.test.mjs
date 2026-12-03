@@ -115,15 +115,12 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   nodes.set("#app", root);
   const values = {
     network: "fixture", genesisDigest: "11".repeat(32), thresholdIdentity: "22".repeat(48),
-    validators: "ws://localhost:1", service: "web", method: "get", offerKind: "http",
+    validators: "ws://localhost:1", resource: "page",
     fixedPrice: "10", pollMs: "50", maxObservationAgeMs: "30000", jobsPerChannel: "10",
     providerDeposit: "1000", providerUnderstatementPenalty: "2", providerViolationPenalty: "10", providerMissedTurnPenalty: "4",
     clientDeposit: "0", clientUnderstatementPenalty: "0", clientMissedTurnPenalty: "0", maxOpenOffers: "4", channelLifetimeBlocks: "2000",
     redelegatePayout: "on", computeCreditLimit: "40", deliveryCreditLimit: "40",
     admissionBlocks: "8", dispatchBlocks: "4", deliveryBlocks: "2", graceBlocks: "6", minResponseWaitMs: "7500",
-    maxRequestBodyBytes: "65536", maxOutputEvents: "4096", maxOutputBytes: "4194304",
-    maxSpoolBytes: "8388608", maxEncodedResultFrame: "4194304", maxEncodedPreparedInput: "131072",
-    executionTimeoutMs: "300000",
   };
   const context = vm.createContext({
     document: {
@@ -169,7 +166,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   assert.equal(changes.length, 1);
   assert.equal(changes[0].expected, 7);
   assert.equal(changes[0].input.policy.providerDeposit, 1000);
-  assert.equal(changes[0].input.policy.target.limits.maxOutputBytes, 4194304);
+  assert.equal(changes[0].input.policy.resource, "page");
   assert.equal(changes[0].input.policy.redelegatePayout, true);
   assert.equal("routes" in changes[0].input, false);
   assert.equal("policySalt" in changes[0].input.policy, false);

@@ -28,11 +28,11 @@ fn http_route(route: &HttpRouteInput) -> hellas_gateway::HttpRoute {
         path: route.path.clone(),
         method: route.method.clone(),
         url: route.url.clone(),
-        tls: Some(hellas_rpc::http_fetch::HttpTls {
+        tls: Some(hellas_rpc::HttpTls {
             roots: if route.tls_roots.is_empty() {
-                hellas_rpc::http_fetch::HttpTrustRoots::WebPki
+                hellas_rpc::HttpTrustRoots::WebPki
             } else {
-                hellas_rpc::http_fetch::HttpTrustRoots::Certificates {
+                hellas_rpc::HttpTrustRoots::Certificates {
                     der_base64: route.tls_roots.clone(),
                 }
             },

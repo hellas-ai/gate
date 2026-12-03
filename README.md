@@ -73,14 +73,17 @@ History and browser state never store access or upstream secrets.
 ## Serve, contacts and Run
 
 Bind the provider with owner approval, add exact upstream hosts and key scopes,
-and configure OpenAI Responses or HTTPS resources. OpenAI keys are restricted to
-its public Responses endpoint. HTTPS private addresses and private TLS roots
-require explicit settings. Compatible resources can share a route; coupled
+and configure OpenAI Responses or HTTP(S) resources. OpenAI keys are restricted to
+its public Responses endpoint. Private addresses and private TLS roots
+require explicit settings. Plain HTTP, without TLS, is off unless the owner
+lists the host among the endpoint's plain HTTP hosts; only then can a resource
+use an `http://host:port` origin. Compatible resources can share a route; coupled
 changes use one atomic Configure. Watch is the provider editor’s source of truth.
-Mark HTTPS resources that use a provider account; the daemon checks this against
+Mark HTTP(S) resources that use a provider account; the daemon checks this against
 the backend's credential scopes.
 In Serve, edit a Responses resource to set its allowed model, output-token cap,
-maximum request body size and maximum streamed event count. A new resource
+maximum request body size and maximum streamed event count. The output-token
+cap may not exceed the streamed event count. A new resource
 starts from Hellas's default limits. Contacts shows these bounds when you
 choose resources for a friend and lets you set a daily request quota for each.
 Invalid settings leave the previous configuration serving. One daemon serves
@@ -126,8 +129,10 @@ the native Run pool or daemon listener configuration. The SDK validates the gene
 keeps each chain’s state in its own directory.
 
 Start Serve with a configured Fetch resource, then approve one standing paid
-policy with the owner passkey. Set the price, jobs per channel, deposits,
-penalties, block windows and per-job limits. The client pays and the provider
+policy for it with the owner passkey. The offer carries exactly that resource's
+terms and execution limits. A Responses resource that admits any request
+settings (as Gate's do) cannot be sold. Set the price, jobs per channel,
+deposits, penalties and block windows. The client pays and the provider
 does the work on a single edge. Each side's penalties pay the counterparty.
 A provider posting a deposit needs an owner-delegated coin of the exact amount
 with a deposit scope covering the amount, award, job price and lock height.

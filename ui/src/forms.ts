@@ -44,29 +44,19 @@ function clientPolicy(data:FormData):T.PaidClientPolicyInput {
   return {chain:profile?{...JSON.parse(profile),kind:"custom"}:{kind:"devnet"},service:text(data,"service"),method:text(data,"method"),presentation:text(data,"presentation")==="http"?"http":"responses",fixedPrice:number(data,"fixedPrice")};
 }
 function paidPolicyFields(resources:T.ResourceInput[]):string {
-  const names=resources.filter(r=>r.resource.kind==="openAi").map((r):[string,string]=>[r.name,r.name]);
-  const choices:Array<[string,string]>=[["http","HTTP route"]];
-  if(names.length)choices.unshift(["responses","Shared Responses resource"]);
-  const httpState=names.length?"hidden disabled":"";
+  const names=resources.map((r):[string,string]=>[r.name,r.name]);
   const f=(name:keyof T.PaidPolicyInput,label:string,fallback:number)=>field(name,label,String(fallback),"number");
-  const l=(name:keyof T.PaidFetchLimitsInput,label:string,fallback:number)=>field(name,label,String(fallback),"number");
   const window=(name:"responseBlocks"|"filingBlocks"|"evidenceBlocks",label:string)=>field(name,label,"","number",false);
-  return select("offerKind","Offer for",choices)+
-    `<fieldset data-offer="responses" ${names.length?"":"hidden disabled"}>${select("resource","Shared resource",names)}</fieldset>`+
-    `<fieldset data-offer="http" ${httpState}>${field("service","HTTP service")}${field("method","HTTP method")}</fieldset>`+
+  return select("resource","Resource sold (the offer carries its exact terms; a Responses resource must restrict request settings)",names)+
     area("chainProfile","Custom chain profile JSON (empty selects devnet)","",false)+field("fixedPrice","Price per result","10","number")+f("jobsPerChannel","Jobs per channel",10)+f("maxOpenOffers","Maximum open offers",16)+f("channelLifetimeBlocks","Channel lifetime (blocks)",10000)+
     `<fieldset><legend>Provider collateral</legend>${f("providerDeposit","Deposit per channel",0)}${f("providerViolationPenalty","Job violation penalty",0)}${f("providerUnderstatementPenalty","Understatement penalty",0)}${f("providerMissedTurnPenalty","Missed-turn penalty",0)}</fieldset>`+
     `<fieldset><legend>Client collateral</legend>${f("clientDeposit","Deposit per channel",0)}${f("clientUnderstatementPenalty","Understatement penalty",0)}${f("clientMissedTurnPenalty","Missed-turn penalty",0)}</fieldset>`+`<label><input name="redelegatePayout" type="checkbox" checked>Keep returned provider funds delegated to this node</label>`+
-    `<fieldset data-offer="http" ${httpState}><legend>HTTP per-job limits</legend>${l("maxRequestBodyBytes","Maximum request bytes",65536)}${l("maxOutputBytes","Maximum output bytes",4194304)}${l("maxOutputEvents","Maximum output events",4096)}${l("maxSpoolBytes","Maximum buffered bytes",8388608)}${l("maxEncodedResultFrame","Maximum result frame bytes",4194304)}${l("maxEncodedPreparedInput","Maximum prepared input bytes",131072)}${l("executionTimeoutMs","Execution timeout (ms)",300000)}</fieldset>`+
     `<details><summary>Channel timing and credit</summary>${f("computeCreditLimit","Compute credit limit",40)}${f("deliveryCreditLimit","Delivery credit limit",40)}${f("admissionBlocks","Admission window (blocks)",300)}${f("dispatchBlocks","Dispatch window (blocks)",4)}${f("deliveryBlocks","Delivery window (blocks)",2996)}${f("graceBlocks","Payment grace (blocks)",600)}${f("minResponseWaitMs","Minimum response wait (ms)",7500)}${window("responseBlocks","Response window (blocks, blank for automatic)")}${window("filingBlocks","Filing window (blocks, blank for automatic)")}${window("evidenceBlocks","Evidence window (blocks, blank for automatic)")}</details>`;
 }
 export function paidPolicy(data:FormData):T.PaidPolicyInput {
   const blocks=(name:string)=>text(data,name)===""?null:number(data,name);
   const profile=text(data,"chainProfile");
-  const target:T.PaidPolicyInput["target"]=text(data,"offerKind")==="responses"
-    ? {kind:"responses",resource:text(data,"resource")}
-    : {kind:"http",service:text(data,"service"),method:text(data,"method"),limits:{maxRequestBodyBytes:number(data,"maxRequestBodyBytes"),maxOutputEvents:number(data,"maxOutputEvents"),maxOutputBytes:number(data,"maxOutputBytes"),maxSpoolBytes:number(data,"maxSpoolBytes"),maxEncodedResultFrame:number(data,"maxEncodedResultFrame"),maxEncodedPreparedInput:number(data,"maxEncodedPreparedInput"),executionTimeoutMs:number(data,"executionTimeoutMs")}};
-  return {chain:profile?{...JSON.parse(profile),kind:"custom"}:{kind:"devnet"},fixedPrice:number(data,"fixedPrice"),target,
+  return {chain:profile?{...JSON.parse(profile),kind:"custom"}:{kind:"devnet"},fixedPrice:number(data,"fixedPrice"),resource:text(data,"resource"),
     jobsPerChannel:number(data,"jobsPerChannel"),maxOpenOffers:number(data,"maxOpenOffers"),channelLifetimeBlocks:number(data,"channelLifetimeBlocks"),
     providerDeposit:number(data,"providerDeposit"),providerUnderstatementPenalty:number(data,"providerUnderstatementPenalty"),providerViolationPenalty:number(data,"providerViolationPenalty"),providerMissedTurnPenalty:number(data,"providerMissedTurnPenalty"),
     clientDeposit:number(data,"clientDeposit"),clientUnderstatementPenalty:number(data,"clientUnderstatementPenalty"),clientMissedTurnPenalty:number(data,"clientMissedTurnPenalty"),redelegatePayout:checked(data,"redelegatePayout"),

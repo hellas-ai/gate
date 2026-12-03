@@ -158,6 +158,7 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
         if let Some(SubscriptionSource::Codex) = upstream.subscription {
             ensure!(
                 upstream.hosts.is_empty()
+                    && upstream.plain_http_hosts.is_empty()
                     && upstream.keys.is_empty()
                     && !upstream.allow_private_addresses,
                 "Codex subscription has fixed egress and native login"
@@ -189,6 +190,7 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                     service: upstream.service,
                     method: upstream.method,
                     hosts: upstream.hosts,
+                    plain_http_hosts: upstream.plain_http_hosts,
                     allow_private_addresses: upstream.allow_private_addresses,
                     keys: upstream.keys,
                 },

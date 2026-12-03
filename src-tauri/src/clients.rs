@@ -277,7 +277,7 @@ mod tests {
         InvocationPolicy {
             admissions: vec![Admission::Fetch {
                 admission: FetchAdmission {
-                    responses: None,
+                    resource: None,
                     contract,
                     route: FetchRoutePolicy::sealed_route("service", "method").unwrap(),
                     limits: FetchLimits {
