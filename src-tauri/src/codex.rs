@@ -3,14 +3,15 @@
 //! and the output transcript; this module supplies the credential, the endpoint
 //! and the request and stream shapes that endpoint uses.
 mod login;
-mod projector;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use login::{Clock, Login};
 
 use anyhow::{Context, ensure};
-use hellas_adaptors::openai::responses::fetch::OpenAiResponsesAdaptorFactory;
+use hellas_adaptors::openai::responses::fetch::{
+    OpenAiResponsesAdaptorFactory, ResponsesProjector,
+};
 use hellas_executor::{
     FetchAdaptorError, FetchAdaptorFactory, FetchAdaptorSession, FetchCall, FetchProvider,
     FetchProviderError, FetchProviderFuture, PreparedFetchRequest,
@@ -119,7 +120,7 @@ impl FetchAdaptorFactory for Adaptor {
         Ok(FetchAdaptorSession {
             request_view: session.request_view,
             provider_request: PreparedFetchRequest::new(call, JsonBytes::new(body)),
-            projector: Box::new(projector::Projector::new()),
+            projector: Box::new(ResponsesProjector::default()),
         })
     }
 }

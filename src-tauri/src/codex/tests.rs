@@ -2,7 +2,7 @@ use super::*;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures::StreamExt;
 use hellas_adaptors::{OutputEvent, StopReason, TextChannel};
-use hellas_executor::ProjectedFetch;
+use hellas_executor::{FetchProjector, ProjectedFetch};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 fn sse() -> String {
@@ -177,4 +177,54 @@ async fn signed_request_uses_the_signed_in_account_and_projects_the_stream() {
     assert!(restored.tokens(&other).await.is_err());
     restored.forget(&route).await.unwrap();
     assert!(restored.tokens(&route).await.is_err());
+}
+
+#[test]
+fn projector_skips_unrecognised_vendor_events_and_keeps_the_terminal_strict() {
+    // Shapes seen live on 2026-12-03 plus invented future ones.
+    let stream: String = [
+        json!({"type":"response.created","safety_buffering":false,"response":{"id":"r"}}),
+        json!({"type":"response.metadata","metadata":{"anything":1}}),
+        json!({"type":"response.output_item.done","output_index":0,"item":{"type":"reasoning","encrypted_content":"opaque","summary":[]}}),
+        json!({"type":"response.output_item.done","output_index":1,"item":{"type":"future_item"}}),
+        json!({"type":"response.output_item.done","output_index":2,"item":{"type":"message","content":[{"type":"future_part"},{"type":"output_text","text":"hi"}]}}),
+        json!({"type":"response.completed","response":{"usage":{"input_tokens":1,"output_tokens":2,"total_tokens":3}}}),
+        json!({"type":"response.metadata","after":"completion"}),
+    ]
+    .into_iter()
+    .map(|v| format!("data: {v}\n\n"))
+    .collect();
+    let mut projector = ResponsesProjector::default();
+    let events = projector.project(stream.as_bytes()).unwrap();
+    let [ProjectedFetch::Event(bytes)] = events.as_slice() else {
+        panic!(
+            "expected exactly the message text, got {} events",
+            events.len()
+        )
+    };
+    assert!(matches!(
+        hellas_rpc::fetch::decode_fetch_event_payload(&bytes[..]).unwrap(),
+        OutputEvent::TextDelta { channel: TextChannel::Output, delta, .. } if delta == "hi"
+    ));
+    let finished = projector.finish().unwrap();
+    let [ProjectedFetch::Terminal(terminal)] = finished.as_slice() else {
+        panic!("expected one terminal")
+    };
+    assert!(matches!(
+        hellas_rpc::fetch::decode_fetch_terminal_payload(&terminal[..]).unwrap(),
+        hellas_rpc::fetch::FetchTerminalPayload::Finished { stop_reason: StopReason::EndOfText, usage: Some(usage), .. }
+            if usage.output_tokens == Some(2)
+    ));
+    // The terminal state stays strict: no completion, or a failure, still fails.
+    let mut unfinished = ResponsesProjector::default();
+    unfinished
+        .project(b"data: {\"type\":\"response.metadata\"}\n\n")
+        .unwrap();
+    assert!(unfinished.finish().is_err());
+    let mut failed = ResponsesProjector::default();
+    assert!(
+        failed
+            .project(b"data: {\"type\":\"response.failed\"}\n\n")
+            .is_err()
+    );
 }
