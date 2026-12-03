@@ -259,6 +259,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
                     model: "fixture-model".into(),
                     max_output_tokens: 128,
                     limits: Default::default(),
+                    allow_fee_bearing_tools: false,
                 },
             },
         )

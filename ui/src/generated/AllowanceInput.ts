@@ -2,6 +2,8 @@
 
 export type AllowanceInput = { resource: string, requestsPerDay: number, 
 /**
- * Charged after each request from the vendor's reported usage.
+ * Charged after each request from the vendor's reported usage. Required
+ * for a metered resource (Responses, or HTTP with accounting), absent
+ * for any other.
  */
 inputTokensPerDay: number | null, maxInFlight: number, };

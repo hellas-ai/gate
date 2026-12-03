@@ -47,12 +47,12 @@ impl Step {
             Self::RevokeShare(id) => format!("Revoke share grant and device credential {id}"),
             Self::RevokeKey(id) => format!("Revoke gateway key {id}"),
             Self::Quota(input) => format!(
-                "Set allowance {} to {} requests/day, {} input tokens/day and concurrency {}",
+                "Set allowance {} to {} requests/day{} and concurrency {}",
                 input.allowance,
                 input.requests_per_day,
                 input
                     .input_tokens_per_day
-                    .map_or("unlimited".into(), |n| n.to_string()),
+                    .map_or(String::new(), |n| format!(", {n} input tokens/day")),
                 input.max_in_flight
             ),
             Self::PaidServe(_) => "Approve standing paid terms".into(),
@@ -135,6 +135,11 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                 && quota.max_in_flight > 0,
             "quota and concurrency must be positive"
         );
+        ensure!(
+            quota.max_in_flight <= contacts::MAX_SHARE_IN_FLIGHT,
+            "concurrency must be at most {}: Hellas runs at most that many jobs at once for a share",
+            contacts::MAX_SHARE_IN_FLIGHT
+        );
     }
     let session = local.session(false).await?;
     let snapshot = session.view().await?;
@@ -211,6 +216,12 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
     provider_setup::sync_listener(&mut candidate);
     if let Some(input) = &document.paid_serve {
         crate::paid::validate_serve(input, &candidate)?;
+    }
+    // Each share's quotas must suit its resource as configured by this document.
+    for share in &document.shares {
+        for allowance in &share.allowances {
+            contacts::resource_grant(&candidate, allowance.clone())?;
+        }
     }
     let mut steps = Vec::new();
     if candidate != snapshot.document {

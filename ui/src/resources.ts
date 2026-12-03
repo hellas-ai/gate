@@ -1,5 +1,5 @@
 import type { AllowanceInput, ResourceInput, ResponsesLimitsInput } from "./types.ts";
-import { area, checked, escapeHtml as e, field, lines, number, optionalNumber, select, text } from "./forms.ts";
+import { area, checked, escapeHtml as e, field, lines, number, select, text } from "./forms.ts";
 
 export function resourceForm(defaults: ResponsesLimitsInput, current?: ResourceInput): string {
   const responses = current?.resource.kind === "openAi" ? current.resource : undefined;
@@ -13,6 +13,7 @@ export function resourceForm(defaults: ResponsesLimitsInput, current?: ResourceI
       ${field("tokens", "Maximum output tokens (no more than the streamed events)", String(responses?.maxOutputTokens ?? 1024), "number")}
       ${field("bodyBytes", "Maximum request body bytes", String(limits.maxRequestBodyBytes), "number")}
       ${field("events", "Maximum streamed events", String(limits.maxOutputEvents), "number")}
+      <label><input name="feeBearingTools" type="checkbox" ${responses?.allowFeeBearingTools ? "checked" : ""}>Allow fee-bearing built-in tools (image generation, code containers)</label>
     </fieldset>
     <fieldset data-kind="http" ${responses ? "hidden disabled" : ""}>
       ${field("origin", "Origin (https://host, or http://host:port for a host the endpoint allows over plain HTTP)", http?.origin)}
@@ -29,6 +30,7 @@ export function readResource(data: FormData): ResourceInput {
   const resource = text(data, "kind") === "openAi" ? {
     kind: "openAi" as const, model: text(data, "model"), maxOutputTokens: number(data, "tokens"),
     limits: {maxRequestBodyBytes: number(data, "bodyBytes"), maxOutputEvents: number(data, "events")},
+    allowFeeBearingTools: checked(data, "feeBearingTools"),
   } : {
     kind: "http" as const, origin: text(data, "origin"), paths: lines(data, "paths"), methods: lines(data, "methods"),
     accountBacked: checked(data, "accountBacked"), maxResponseBytes: number(data, "bytes"), tlsRoots: lines(data, "tlsRoots"),
@@ -40,13 +42,14 @@ export function resourceSummary(input: ResourceInput): string {
   const r = input.resource;
   const route = `${e(input.service)}/${e(input.method)}`;
   return r.kind === "http" ? `${route} · ${e(r.origin)}${r.origin.startsWith("http://") ? " · plain HTTP, no TLS" : ""}` :
-    `${route} · ${e(r.model)} · ${r.maxOutputTokens} output tokens · ${r.limits.maxRequestBodyBytes} request bytes · ${r.limits.maxOutputEvents} streamed events`;
+    `${route} · ${e(r.model)} · ${r.maxOutputTokens} output tokens · ${r.limits.maxRequestBodyBytes} request bytes · ${r.limits.maxOutputEvents} streamed events${r.allowFeeBearingTools ? " · fee-bearing tools allowed" : ""}`;
 }
 
 export function shareResource(input: ResourceInput, index: number): string {
-  // Responses usage reports input tokens, charged after each request; blank means no limit.
+  // A metered (Responses) share always carries a daily input-token quota,
+  // charged after each request from the reported usage.
   const tokens = input.resource.kind === "openAi"
-    ? `<label>Input tokens per day (blank: no limit)<input name="tokens-${index}" type="number" value="1000000" disabled></label>`
+    ? `<label>Input tokens per day<input name="tokens-${index}" type="number" value="1000000" required disabled></label>`
     : "";
   return `<fieldset><legend><label><input name="resources" data-quota="quota-${index}" data-tokens="tokens-${index}" type="checkbox" value="${e(input.name)}">${e(input.name)}</label></legend>
     <p>${resourceSummary(input)}</p>
@@ -58,7 +61,7 @@ export function shareAllowances(data: FormData, resources: ResourceInput[]): All
   const concurrency = number(data, "concurrency");
   return resources.flatMap((r, i) => selected.has(r.name) ? [{
     resource: r.name, requestsPerDay: number(data, `quota-${i}`),
-    inputTokensPerDay: optionalNumber(data, `tokens-${i}`), maxInFlight: concurrency,
+    inputTokensPerDay: r.resource.kind === "openAi" ? number(data, `tokens-${i}`) : null, maxInFlight: concurrency,
   }] : []);
 }
 

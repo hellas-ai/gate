@@ -83,9 +83,13 @@ Mark HTTP(S) resources that use a provider account; the daemon checks this again
 the backend's credential scopes.
 In Serve, edit a Responses resource to set its allowed model, output-token cap,
 maximum request body size and maximum streamed event count. The output-token
-cap may not exceed the streamed event count. A new resource
-starts from Hellas's default limits. Contacts shows these bounds when you
-choose resources for a friend and lets you set a daily request quota for each.
+cap may not exceed the streamed event count. Built-in tools that bill more
+than tokens (image generation, code containers) are refused unless you tick
+**Allow fee-bearing built-in tools**. A new resource starts from Hellas's
+default limits. Contacts shows these bounds when you choose resources for a
+friend. Each share sets requests per day; a metered resource (Responses, or
+HTTP with accounting) also needs input tokens per day. A share runs at most
+three requests at once.
 Invalid settings leave the previous configuration serving. One daemon serves
 authorized and paid work.
 
@@ -131,7 +135,8 @@ keeps each chain’s state in its own directory.
 Start Serve with a configured Fetch resource, then approve one standing paid
 policy for it with the owner passkey. The offer carries exactly that resource's
 terms and execution limits. A Responses resource that admits any request
-settings (as Gate's do) cannot be sold. Set the price, jobs per channel,
+settings (as Gate's do) cannot be sold, nor can a metered HTTP resource or one
+whose response cap exceeds three quarters of a paid job's output bound. Set the price, jobs per channel,
 deposits, penalties and block windows. The client pays and the provider
 does the work on a single edge. Each side's penalties pay the counterparty.
 A provider posting a deposit needs an owner-delegated coin of the exact amount

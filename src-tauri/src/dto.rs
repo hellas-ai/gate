@@ -162,6 +162,10 @@ pub enum ResourceKind {
         #[serde(default, with = "ResponsesLimitsInput")]
         #[cfg_attr(feature = "desktop", ts(as = "ResponsesLimitsInput"))]
         limits: hellas_sdk::daemon_config::ResponsesLimits,
+        /// Admit built-in tools that bill the owner more than tokens (image
+        /// generation, code containers). Off unless the owner ticks it.
+        #[serde(default)]
+        allow_fee_bearing_tools: bool,
     },
     /// An HTTP(S) upstream. An `http://` origin carries no TLS and must name a
     /// host its endpoint allows over plain HTTP; `tls_roots` apply only to HTTPS.
@@ -270,7 +274,9 @@ pub struct ContactView {
 pub struct AllowanceInput {
     pub resource: String,
     pub requests_per_day: u64,
-    /// Charged after each request from the vendor's reported usage.
+    /// Charged after each request from the vendor's reported usage. Required
+    /// for a metered resource (Responses, or HTTP with accounting), absent
+    /// for any other.
     pub input_tokens_per_day: Option<u64>,
     pub max_in_flight: u16,
 }

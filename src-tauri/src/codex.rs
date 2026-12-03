@@ -31,7 +31,7 @@ const ENDPOINT: &str = "https://chatgpt.com/backend-api/codex/responses";
 
 pub(crate) fn contract() -> anyhow::Result<FetchContract> {
     Ok(FetchContract::new(
-        "gate-codex-responses-3",
+        "gate-codex-responses-4",
         FetchSchema::StatelessResponsesV1,
         "gate-codex-driver-1",
         FetchEgress::FixedHttps(ENDPOINT.into()),

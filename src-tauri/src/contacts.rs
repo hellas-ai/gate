@@ -225,19 +225,11 @@ pub async fn share_session(
         contact.devices.contains(&holder),
         "confirm this recipient device before sharing"
     );
+    let document = session.view().await?.document;
     let resources = input
         .allowances
         .into_iter()
-        .map(|allowance| {
-            Ok(hellas_share::ResourceGrant {
-                limits: daily_limits(allowance.requests_per_day, allowance.input_tokens_per_day)?,
-                name: Some(allowance.resource),
-                max_in_flight: NonZeroU16::new(allowance.max_in_flight)
-                    .context("max in flight must be positive")?,
-                // Pause and resume rewrite the allowance with this same ceiling.
-                max_job: Some(std::time::Duration::from_secs(300)),
-            })
-        })
+        .map(|allowance| resource_grant(&document, allowance))
         .collect::<anyhow::Result<_>>()?;
     let generation = session.status().await?.generation;
     let prepared = session
@@ -516,8 +508,7 @@ pub async fn set_quota(
     input: QuotaInput,
 ) -> anyhow::Result<()> {
     let id: GrantId = input.allowance.parse()?;
-    let concurrency =
-        NonZeroU16::new(input.max_in_flight).context("concurrency must be positive")?;
+    let concurrency = concurrency(input.max_in_flight)?;
     let WorkControlReply::Status { allowance, .. } =
         session.work(WorkControlCommand::Inspect { id }).await?
     else {
@@ -531,6 +522,17 @@ pub async fn set_quota(
     else {
         anyhow::bail!("invalid budget status");
     };
+    // A metered share keeps both daily limits; an unmetered one takes no tokens.
+    let metered = daily(&definition.limits, Meter::InputTokens).is_some();
+    ensure!(
+        metered == input.input_tokens_per_day.is_some(),
+        "{}",
+        if metered {
+            "this share is metered: keep an input-token quota"
+        } else {
+            "this share reports no token usage, so it takes no input-token quota"
+        }
+    );
     let limits = daily_limits(input.requests_per_day, input.input_tokens_per_day)?;
     if daily(&definition.limits, Meter::Requests) == Some(input.requests_per_day)
         && daily(&definition.limits, Meter::InputTokens) == input.input_tokens_per_day
@@ -559,7 +561,70 @@ pub async fn set_quota(
     Ok(())
 }
 
-/// The daily limits a share or quota edit sets: requests, and optionally input
+/// Hellas lets a grant's jobs in flight, plus its jobs that ended without
+/// verified usage today, reach three (`MAX_UNVERIFIED_PER_DAY`), so a share
+/// never runs more than three jobs at once.
+pub const MAX_SHARE_IN_FLIGHT: u16 = 3;
+
+fn concurrency(max_in_flight: u16) -> anyhow::Result<NonZeroU16> {
+    ensure!(
+        (1..=MAX_SHARE_IN_FLIGHT).contains(&max_in_flight),
+        "concurrent requests must be 1 to {MAX_SHARE_IN_FLIGHT}: Hellas runs at most {MAX_SHARE_IN_FLIGHT} jobs at once for a share"
+    );
+    NonZeroU16::new(max_in_flight).context("concurrency must be positive")
+}
+
+/// A metered resource reports usage (Responses, or HTTP with accounting) and
+/// is shared with requests and input tokens per day; any other with requests only.
+pub(crate) fn resource_grant(
+    document: &hellas_sdk::daemon_config::Document,
+    allowance: AllowanceInput,
+) -> anyhow::Result<hellas_share::ResourceGrant> {
+    use hellas_sdk::daemon_config::ResourceKind as Kind;
+    let resource = document
+        .resources
+        .iter()
+        .find(|r| r.name == allowance.resource)
+        .with_context(|| format!("resource {} is not configured", allowance.resource))?;
+    let metered = match &resource.kind {
+        Kind::Responses { .. } => true,
+        Kind::Http { http } => {
+            http.accounting != hellas_authority::model::http_usage::AccountingProfile::None
+        }
+        Kind::Model { .. } => false,
+    };
+    let requests =
+        NonZeroU64::new(allowance.requests_per_day).context("requests per day must be positive")?;
+    let (limits, quota) = match (metered, allowance.input_tokens_per_day) {
+        (true, Some(tokens)) => (
+            vec![],
+            Some(hellas_share::MeteredQuota {
+                requests_per_day: requests,
+                input_tokens_per_day: NonZeroU64::new(tokens)
+                    .context("input tokens per day must be positive")?,
+            }),
+        ),
+        (true, None) => anyhow::bail!(
+            "resource {} is metered: share it with input tokens per day as well as requests per day",
+            allowance.resource
+        ),
+        (false, Some(_)) => anyhow::bail!(
+            "resource {} reports no token usage, so it takes no input-token quota; leave input tokens per day blank",
+            allowance.resource
+        ),
+        (false, None) => (daily_limits(requests.get(), None)?, None),
+    };
+    Ok(hellas_share::ResourceGrant {
+        limits,
+        quota,
+        name: Some(allowance.resource),
+        max_in_flight: concurrency(allowance.max_in_flight)?,
+        // Pause and resume rewrite the allowance with this same ceiling.
+        max_job: Some(std::time::Duration::from_secs(300)),
+    })
+}
+
+/// The daily limits a quota edit sets: requests, and for a metered share input
 /// tokens, which are charged after each request from the reported usage.
 fn daily_limits(requests: u64, input_tokens: Option<u64>) -> anyhow::Result<Vec<Limit>> {
     ensure!(requests > 0, "requests per day must be positive");
@@ -592,6 +657,90 @@ mod tests {
     }
     use super::*;
     use crate::{state::AppState, vault::Vault};
+
+    #[test]
+    fn a_metered_share_needs_both_daily_quotas_and_at_most_three_jobs_at_once() {
+        let mut document = hellas_sdk::daemon_config::Document::default();
+        for change in [
+            ProviderChange::Codex {
+                service: "codex".into(),
+                method: "responses".into(),
+            },
+            ProviderChange::Endpoint {
+                service: "web".into(),
+                method: "get".into(),
+                hosts: vec!["example.org".into()],
+                plain_http_hosts: vec![],
+                allow_private_addresses: false,
+                keys: vec![],
+            },
+        ] {
+            crate::provider_setup::change(&mut document, change).unwrap();
+        }
+        crate::provider_setup::resources(
+            &mut document,
+            vec![
+                ResourceInput {
+                    name: "chat".into(),
+                    service: "codex".into(),
+                    method: "responses".into(),
+                    resource: ResourceKind::OpenAi {
+                        model: "m".into(),
+                        max_output_tokens: 64,
+                        limits: Default::default(),
+                        allow_fee_bearing_tools: false,
+                    },
+                },
+                ResourceInput {
+                    name: "page".into(),
+                    service: "web".into(),
+                    method: "get".into(),
+                    resource: ResourceKind::Http {
+                        origin: "https://example.org".into(),
+                        paths: vec!["/".into()],
+                        methods: vec!["GET".into()],
+                        account_backed: false,
+                        max_response_bytes: 4096,
+                        tls_roots: vec![],
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        let allowance = |resource: &str, tokens: Option<u64>, max_in_flight| AllowanceInput {
+            resource: resource.into(),
+            requests_per_day: 100,
+            input_tokens_per_day: tokens,
+            max_in_flight,
+        };
+        let chat = resource_grant(&document, allowance("chat", Some(1_000_000), 3)).unwrap();
+        assert_eq!(
+            chat.quota,
+            Some(hellas_share::MeteredQuota {
+                requests_per_day: 100.try_into().unwrap(),
+                input_tokens_per_day: 1_000_000.try_into().unwrap(),
+            })
+        );
+        assert!(chat.limits.is_empty());
+        assert_eq!(
+            resource_grant(&document, allowance("chat", None, 1))
+                .err()
+                .unwrap()
+                .to_string(),
+            "resource chat is metered: share it with input tokens per day as well as requests per day"
+        );
+        assert_eq!(
+            resource_grant(&document, allowance("chat", Some(1_000_000), 4))
+                .err()
+                .unwrap()
+                .to_string(),
+            "concurrent requests must be 1 to 3: Hellas runs at most 3 jobs at once for a share"
+        );
+        let page = resource_grant(&document, allowance("page", None, 1)).unwrap();
+        assert_eq!(page.quota, None);
+        assert_eq!(page.limits, [Limit::new(Meter::Requests, Window::Day, 100)]);
+        assert!(resource_grant(&document, allowance("page", Some(10), 1)).is_err());
+    }
     use hellas_authority::node::SessionKey;
     #[tokio::test(flavor = "multi_thread")]
     async fn per_upstream_bundles_use_exact_prepared_ids_and_refuse_wrong_person_holder_and_revocation()

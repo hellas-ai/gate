@@ -4,6 +4,9 @@ use crate::{
 };
 use anyhow::{Context, ensure};
 use hellas_authority::model::grant::resource::HttpResource;
+use hellas_rpc::protocol::invocation::responses::{
+    FeeBearingTools, ResponsesSettings, UnrestrictedSettings,
+};
 use hellas_rpc::{HttpTls, HttpTrustRoots};
 use hellas_sdk::daemon_config::{
     Backend, BackendKind, Credential, Document, Listener, Resource,
@@ -93,6 +96,12 @@ fn input(document: &Document, resource: &Resource) -> anyhow::Result<ResourceInp
             model: responses.model.clone(),
             max_output_tokens: responses.max_output_tokens,
             limits: *limits,
+            allow_fee_bearing_tools: matches!(
+                responses.settings,
+                ResponsesSettings::Unrestricted(UnrestrictedSettings {
+                    fee_bearing_tools: FeeBearingTools::Allowed
+                })
+            ),
         },
         DaemonResourceKind::Http { http } => ResourceKind::Http {
             origin: http.origin.clone(),
@@ -241,6 +250,7 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
                 model,
                 max_output_tokens,
                 limits,
+                allow_fee_bearing_tools,
             } => {
                 // Each output token can stream as one event, so Hellas refuses a
                 // cap the event limit cannot carry; say so before it does.
@@ -251,13 +261,20 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
                     limits.max_output_events
                 );
                 DaemonResourceKind::Responses {
-                responses: hellas_rpc::protocol::invocation::responses::ResponsesResource {
-                    model,
-                    max_output_tokens,
-                    settings:
-                        hellas_rpc::protocol::invocation::responses::ResponsesSettings::Unrestricted,
-                },
-                limits,
+                    responses: hellas_rpc::protocol::invocation::responses::ResponsesResource {
+                        model,
+                        max_output_tokens,
+                        // Any request settings; built-in tools that bill more than
+                        // tokens only when the owner allows them.
+                        settings: ResponsesSettings::Unrestricted(UnrestrictedSettings {
+                            fee_bearing_tools: if allow_fee_bearing_tools {
+                                FeeBearingTools::Allowed
+                            } else {
+                                FeeBearingTools::Refused
+                            },
+                        }),
+                    },
+                    limits,
                 }
             }
             ResourceKind::Http {
@@ -345,6 +362,11 @@ fn edit(current: &mut DaemonResourceKind, edited: DaemonResourceKind) {
         ) => {
             responses.model = edited.model;
             responses.max_output_tokens = edited.max_output_tokens;
+            // Restricted settings set elsewhere stay; the form edits only the
+            // fee-bearing tools choice of an unrestricted resource.
+            if matches!(responses.settings, ResponsesSettings::Unrestricted(_)) {
+                responses.settings = edited.settings;
+            }
             *limits = edited_limits;
         }
         (DaemonResourceKind::Http { http }, DaemonResourceKind::Http { http: edited }) => {
@@ -411,7 +433,6 @@ mod tests {
 
     #[test]
     fn a_new_responses_resource_restricts_only_the_model_and_cap() {
-        use hellas_rpc::protocol::invocation::responses::ResponsesSettings;
         let mut document = Document::default();
         change(
             &mut document,
@@ -429,6 +450,7 @@ mod tests {
                 model: "m".into(),
                 max_output_tokens: 64,
                 limits: Default::default(),
+                allow_fee_bearing_tools: false,
             },
         };
         let mut too_long = resource.clone();
@@ -445,11 +467,37 @@ mod tests {
                 .to_string(),
             "resource chat: maximum output tokens (4097) must not exceed maximum streamed events (4096)"
         );
+        resources(&mut document, vec![resource.clone()]).unwrap();
+        let DaemonResourceKind::Responses { responses, .. } = &document.resources[0].kind else {
+            unreachable!()
+        };
+        assert_eq!(
+            responses.settings,
+            ResponsesSettings::Unrestricted(Default::default())
+        );
+        let image = br#"{"model":"m","max_output_tokens":64,"input":"hi","tools":[{"type":"image_generation"}]}"#;
+        assert!(responses.matches(image).is_err());
+        // The owner's checkbox allows fee-bearing tools, and an edit can take it back.
+        let mut allowed = resource.clone();
+        let ResourceKind::OpenAi {
+            allow_fee_bearing_tools,
+            ..
+        } = &mut allowed.resource
+        else {
+            unreachable!()
+        };
+        *allow_fee_bearing_tools = true;
+        resources(&mut document, vec![allowed.clone()]).unwrap();
+        let DaemonResourceKind::Responses { responses, .. } = &document.resources[0].kind else {
+            unreachable!()
+        };
+        assert_eq!(responses.matches(image).unwrap(), 64);
+        assert_eq!(view_document(&document, 0).unwrap().resources, [allowed]);
         resources(&mut document, vec![resource]).unwrap();
         let DaemonResourceKind::Responses { responses, .. } = &document.resources[0].kind else {
             unreachable!()
         };
-        assert_eq!(responses.settings, ResponsesSettings::Unrestricted);
+        assert!(responses.matches(image).is_err());
         // Admission still enforces the model and the cap; everything else is the caller's.
         let request = br#"{"model":"m","max_output_tokens":64,"input":"hi","tools":[{"type":"web_search"}],"reasoning":{"effort":"high"},"include":["reasoning.encrypted_content"]}"#;
         assert_eq!(responses.matches(request).unwrap(), 64);
