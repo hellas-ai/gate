@@ -83,11 +83,13 @@ Mark HTTP(S) resources that use a provider account; the daemon checks this again
 the backend's credential scopes.
 In Serve, edit a Responses resource to set its allowed model, output-token cap,
 maximum request body size and maximum streamed event count. The output-token
-cap may not exceed the streamed event count. Built-in tools that bill more
+cap may be at most 31/32 of the streamed event count, leaving events for tool
+calls and the end of the answer. Built-in tools that bill more
 than tokens (image generation, code containers) are refused unless you tick
 **Allow fee-bearing built-in tools**. A new resource starts from Hellas's
 default limits, sized for coding agents (8 MiB requests, 32,768 streamed
-events and output tokens). Contacts shows these bounds when you choose
+events, a 31,744-token output cap). A recipient's gateway asks for the cap
+when a request names none. Contacts shows these bounds when you choose
 resources for a friend. Each share sets requests per day; a metered resource
 (Responses, or HTTP with accounting) also needs uncached and cached input
 tokens per day (cached input is prompt-cache hits, most of a coding agent's

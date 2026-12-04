@@ -5,7 +5,7 @@ use crate::{
 use anyhow::{Context, ensure};
 use hellas_authority::model::grant::resource::HttpResource;
 use hellas_rpc::protocol::invocation::responses::{
-    FeeBearingTools, ResponsesSettings, UnrestrictedSettings,
+    FeeBearingTools, ResponsesSettings, UnrestrictedSettings, max_output_cap,
 };
 use hellas_rpc::{HttpTls, HttpTrustRoots};
 use hellas_sdk::daemon_config::{
@@ -75,6 +75,11 @@ pub fn view_document(document: &Document, revision: u64) -> anyhow::Result<Provi
     Ok(ProviderView {
         revision,
         default_response_limits: Default::default(),
+        default_max_output_tokens: max_output_cap(
+            hellas_sdk::daemon_config::ResponsesLimits::default()
+                .max_output_events
+                .get(),
+        ),
         upstreams,
         resources,
     })
@@ -259,11 +264,13 @@ pub fn resources(document: &mut Document, inputs: Vec<ResourceInput>) -> anyhow:
                 limits,
                 allow_fee_bearing_tools,
             } => {
-                // Each output token can stream as one event, so Hellas refuses a
-                // cap the event limit cannot carry; say so before it does.
+                // Each output token can stream as one event, and tool calls and
+                // the end of the answer need events too, so Hellas refuses a cap
+                // above 31/32 of the event limit; say so before it does.
+                let most = max_output_cap(limits.max_output_events.get());
                 ensure!(
-                    max_output_tokens <= limits.max_output_events.get(),
-                    "resource {}: maximum output tokens ({max_output_tokens}) must not exceed maximum streamed events ({})",
+                    max_output_tokens <= most,
+                    "resource {}: maximum output tokens ({max_output_tokens}) must not exceed {most}, 31/32 of the maximum streamed events ({}), which leaves room for tool calls and the end of the answer",
                     input.name,
                     limits.max_output_events
                 );
@@ -467,12 +474,12 @@ mod tests {
         else {
             unreachable!()
         };
-        *max_output_tokens = 32_769;
+        *max_output_tokens = 31_745;
         assert_eq!(
             resources(&mut document, vec![too_long])
                 .unwrap_err()
                 .to_string(),
-            "resource chat: maximum output tokens (32769) must not exceed maximum streamed events (32768)"
+            "resource chat: maximum output tokens (31745) must not exceed 31744, 31/32 of the maximum streamed events (32768), which leaves room for tool calls and the end of the answer"
         );
         resources(&mut document, vec![resource.clone()]).unwrap();
         let DaemonResourceKind::Responses { responses, .. } = &document.resources[0].kind else {

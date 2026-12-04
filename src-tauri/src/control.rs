@@ -15,6 +15,12 @@ pub fn home(directory: &Path) -> hellas_private::StoreLocation {
     hellas_private::StoreLocation::from_home(directory, hellas_private::Durability::Power)
 }
 
+/// The current time of a runtime context's clock: Gate's one clock source.
+pub(crate) fn now(context: &commonware_runtime::tokio::Context) -> UnixMillis {
+    use commonware_runtime::Clock as _;
+    UnixMillis::from(context.current())
+}
+
 pub type Client = HostControlClientImpl<hellas_wire::mux::MuxTransport>;
 pub struct LocalNode {
     pub identity: Arc<Identity>,
@@ -33,11 +39,16 @@ impl LocalNode {
         directory: &Path,
         identity: Identity,
         vault: Vault,
+        context: &commonware_runtime::tokio::Context,
     ) -> anyhow::Result<(Arc<Self>, hellas_wire::local::LocalControlServer)> {
-        let store = identity.open_store(directory).await?;
-        let clock: crate::codex::Clock = Arc::new(|| UnixMillis::now().unwrap_or_default());
-        let codex = Arc::new(crate::codex::Login::new(vault.clone(), clock.clone())?);
-        let coordinator = NodeCoordinator::new(store, clock);
+        use commonware_runtime::Supervisor as _;
+        let store = identity.open_store(directory, now(context)).await?;
+        // The authority, the daemon and the Codex sign-in read one clock.
+        let codex = Arc::new(crate::codex::Login::new(
+            vault.clone(),
+            Arc::new(context.child("codex")),
+        )?);
+        let coordinator = NodeCoordinator::new(store, context.child("authority"));
         let certificate =
             rustls::pki_types::CertificateDer::from(identity.public.certificate.clone());
         let key = vault.required("control-tls-key").await?;
@@ -64,7 +75,9 @@ impl LocalNode {
         .await?;
         let opened = async {
             let chain = crate::paid::config(&crate::dto::ChainInput::Devnet, directory)?.chain;
-            let core = Core::restore(
+            // The daemon's restore future is tens of kilobytes; on the heap it
+            // keeps every caller's future small enough for a thread's stack.
+            let core = Box::pin(Core::restore(
                 hellas_sdk::daemon::Options {
                     open_upstream: Some(Box::new({
                         let codex = codex.clone();
@@ -88,9 +101,11 @@ impl LocalNode {
                     chain,
                     node: coordinator.clone(),
                     content: content.clone(),
+                    context: context.child("daemon"),
+                    request_timeouts: Default::default(),
                 },
                 None,
-            )
+            ))
             .await
             .map_err(anyhow::Error::from_boxed)?;
             let local = Arc::new(Self {
@@ -148,12 +163,20 @@ impl LocalNode {
     pub fn core(&self) -> &Arc<Core> {
         &self.core
     }
+    /// The current time of the node's clock.
+    pub fn now(&self) -> UnixMillis {
+        now(&self.coordinator.context())
+    }
     pub fn authorization(&self) -> Vec<u8> {
         self.identity.public.root.0.to_vec()
     }
     pub async fn client(&self, step_up: bool) -> anyhow::Result<Client> {
         if step_up {
-            owner_approval(self.connect(SessionKey::Passkey(self.identity.passkey.as_ref()))).await
+            owner_approval(
+                &self.coordinator.context(),
+                self.connect(SessionKey::Passkey(self.identity.passkey.as_ref())),
+            )
+            .await
         } else {
             Ok(self
                 .connect(SessionKey::Node(self.identity.node.node_key()))
@@ -165,6 +188,7 @@ impl LocalNode {
             hellas_wire::WireStatus::new(hellas_wire::WireCode::Internal, "invalid server name")
         })?;
         Ok(node_control::connect_local(
+            &self.coordinator.context(),
             &self.socket,
             self.tls.clone(),
             server,
@@ -181,12 +205,18 @@ impl LocalNode {
 /// lives: a later approval cannot open the session, and dropping the wait
 /// closes the system sheet.
 async fn owner_approval<T>(
+    context: &commonware_runtime::tokio::Context,
     connect: impl std::future::Future<Output = Result<T, hellas_wire::WireStatus>>,
 ) -> anyhow::Result<T> {
+    use commonware_runtime::Clock as _;
     let lifetime = std::time::Duration::from_millis(MAX_CHALLENGE_LIFETIME_MS);
-    match tokio::time::timeout(lifetime, connect).await {
-        Ok(Ok(connected)) => Ok(connected),
-        Ok(Err(status)) if status.code() != hellas_wire::WireCode::DeadlineExceeded => {
+    let outcome = tokio::select! {
+        outcome = connect => Some(outcome),
+        () = context.sleep(lifetime) => None,
+    };
+    match outcome {
+        Some(Ok(connected)) => Ok(connected),
+        Some(Err(status)) if status.code() != hellas_wire::WireCode::DeadlineExceeded => {
             Err(status.into())
         }
         _ => anyhow::bail!(
@@ -350,15 +380,18 @@ mod tests {
     use crate::state::AppState;
     #[tokio::test(start_paused = true)]
     async fn owner_approval_times_out_with_the_challenge_and_says_so() {
-        let never = owner_approval::<()>(std::future::pending()).await;
-        let expired = owner_approval::<()>(async {
+        // The approval wait is armed on the runtime context, whose timers run
+        // on this paused tokio clock: the 60 s bound passes without waiting.
+        let context = crate::test_support::context();
+        let never = owner_approval::<()>(&context, std::future::pending()).await;
+        let expired = owner_approval::<()>(&context, async {
             Err(hellas_wire::WireStatus::new(
                 hellas_wire::WireCode::DeadlineExceeded,
                 "authentication challenge expired",
             ))
         })
         .await;
-        let refused = owner_approval::<()>(async {
+        let refused = owner_approval::<()>(&context, async {
             Err(hellas_wire::WireStatus::new(
                 hellas_wire::WireCode::PermissionDenied,
                 "refused",
@@ -388,6 +421,7 @@ mod tests {
         let secret = CredentialSecret::from_parts(node.identity.credential.id(), [77; 32]);
         assert!(
             node_control::connect_local(
+                &node.coordinator.context(),
                 &node.socket,
                 node.tls.clone(),
                 "localhost".try_into().unwrap(),
@@ -401,6 +435,7 @@ mod tests {
         let foreign = hellas_sdk::NodeIdentity::generate();
         assert!(
             node_control::connect_local(
+                &node.coordinator.context(),
                 &node.socket,
                 node.tls.clone(),
                 "localhost".try_into().unwrap(),
@@ -417,6 +452,7 @@ mod tests {
                 .unwrap();
         assert!(
             node_control::connect_local(
+                &node.coordinator.context(),
                 &node.socket,
                 wrong_pin,
                 name,

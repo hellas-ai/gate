@@ -75,8 +75,13 @@ pub async fn save_credential(
 
 impl Identity {
     /// This explicit software-only creation is never a fallback for a native prompt.
-    pub async fn create(directory: &Path, vault: &Vault, name: String) -> anyhow::Result<Self> {
-        Self::prepare_software(directory, vault, name, random()?).await
+    pub async fn create(
+        directory: &Path,
+        vault: &Vault,
+        name: String,
+        now: UnixMillis,
+    ) -> anyhow::Result<Self> {
+        Self::prepare_software(directory, vault, name, random()?, now).await
     }
     #[cfg(all(test, feature = "chain-tests", target_os = "linux"))]
     pub(crate) async fn fixture(
@@ -84,14 +89,16 @@ impl Identity {
         vault: &Vault,
         name: String,
         scalar: [u8; 32],
+        now: UnixMillis,
     ) -> anyhow::Result<Self> {
-        Self::prepare_software(directory, vault, name, scalar).await
+        Self::prepare_software(directory, vault, name, scalar, now).await
     }
     async fn prepare_software(
         directory: &Path,
         vault: &Vault,
         name: String,
         scalar: [u8; 32],
+        now: UnixMillis,
     ) -> anyhow::Result<Self> {
         ensure!(
             !directory.join("node/authority").try_exists()?,
@@ -108,12 +115,13 @@ impl Identity {
             "resume native passkey setup instead"
         );
         vault.set("owner-software-passkey", &scalar).await?;
-        Self::prepare(directory, vault, name, Arc::new(passkey), None).await
+        Self::prepare(directory, vault, name, Arc::new(passkey), None, now).await
     }
     pub async fn create_native(
         directory: &Path,
         vault: &Vault,
         name: String,
+        now: UnixMillis,
     ) -> anyhow::Result<Self> {
         ensure!(
             !directory.join("installation.json").try_exists()?
@@ -139,6 +147,7 @@ impl Identity {
             name,
             Arc::new(native.clone()),
             Some(native),
+            now,
         )
         .await
     }
@@ -148,6 +157,7 @@ impl Identity {
         name: String,
         passkey: Arc<dyn Authenticator>,
         native_passkey: Option<crate::passkey::NativePasskey>,
+        now: UnixMillis,
     ) -> anyhow::Result<Self> {
         validate_name(&name)?;
         let owner = PrincipalId::from_public_key(hellas_auth::PublicKey::P256(
@@ -156,7 +166,6 @@ impl Identity {
         let node = NodeIdentity::generate();
         let root = GrantId(random()?);
         let authority = AuthorityId(Digest::from_bytes(random()?));
-        let now = UnixMillis::now()?;
         let spec = admin_scope(authority, owner, now)?;
         let holder = NodeKey::from_public_key(node.node_key().public_key())?;
         let digest = ownership_digest(
@@ -269,10 +278,9 @@ impl Identity {
             credential,
         }))
     }
-    pub async fn open_store(&self, directory: &Path) -> anyhow::Result<NodeStore> {
+    pub async fn open_store(&self, directory: &Path, now: UnixMillis) -> anyhow::Result<NodeStore> {
         let path = crate::control::home(directory).child("node");
         let network = hellas_authority::model::grant::grant_network();
-        let now = UnixMillis::now()?;
         let store = if path.join("authority").try_exists()? {
             NodeStore::open(&path, network, None, now)
                 .await
@@ -381,7 +389,7 @@ fn admin_scope(
 
 impl Identity {
     /// Explicit offline owner approval; a lost recovery reply requires another approval.
-    pub async fn recover(directory: &Path, vault: &Vault) -> anyhow::Result<Self> {
+    pub async fn recover(directory: &Path, vault: &Vault, now: UnixMillis) -> anyhow::Result<Self> {
         let mut public = vault::read::<Installation>(&directory.join("installation.json"))?
             .context("installation metadata is missing")?;
         let passkey = load_passkey(&public, vault).await?;
@@ -398,7 +406,6 @@ impl Identity {
             &InspectionQuery::Grant { id: public.root },
         )
         .await?;
-        let now = UnixMillis::now()?;
         let administrator = admin_scope(public.authority, public.owner, now)?;
         let holder = NodeKey::from_public_key(node.node_key().public_key())?;
         let assertion = passkey
@@ -478,12 +485,18 @@ mod tests {
             "Alice".into(),
             signer.clone(),
             None,
+            crate::test_support::now(),
         )
         .await
         .unwrap();
         assert_eq!(signer.calls.load(Ordering::SeqCst), 1);
         assert!(identity.contact_card(directory.path()).unwrap().is_none());
-        drop(identity.open_store(directory.path()).await.unwrap());
+        drop(
+            identity
+                .open_store(directory.path(), crate::test_support::now())
+                .await
+                .unwrap(),
+        );
         signer.cancel.store(true, Ordering::SeqCst);
         assert!(
             identity
@@ -549,7 +562,12 @@ mod tests {
         let secrets = tempfile::tempdir().unwrap();
         let vault = Vault::fixture(secrets.path());
         vault.set("owner-software-passkey", &[9; 32]).await.unwrap();
-        let app = crate::state::AppState::prepare(directory.path(), vault.clone()).unwrap();
+        let app = crate::state::AppState::prepare(
+            directory.path(),
+            vault.clone(),
+            crate::test_support::context(),
+        )
+        .unwrap();
         let signer = Arc::new(CountingSigner {
             signer: SoftPasskey::from_secret_scalar([9; 32]).unwrap(),
             calls: AtomicUsize::new(0),
@@ -561,6 +579,7 @@ mod tests {
             "Alice".into(),
             signer.clone(),
             None,
+            crate::test_support::now(),
         )
         .await
         .unwrap();
@@ -580,7 +599,12 @@ mod tests {
         assert_eq!(signer.calls.load(Ordering::SeqCst), 3);
         app.shutdown().await.unwrap();
         drop(app);
-        let reopened = crate::state::AppState::prepare(directory.path(), vault.clone()).unwrap();
+        let reopened = crate::state::AppState::prepare(
+            directory.path(),
+            vault.clone(),
+            crate::test_support::context(),
+        )
+        .unwrap();
         let mut identity = Identity::load(directory.path(), &vault)
             .await
             .unwrap()
@@ -614,6 +638,7 @@ mod tests {
             "Alice".into(),
             Arc::new(signer),
             Some(native),
+            crate::test_support::now(),
         )
         .await
         .unwrap();
@@ -636,13 +661,21 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let secrets = tempfile::tempdir().unwrap();
         let vault = Vault::fixture(secrets.path());
-        let identity = Identity::create(directory.path(), &vault, "Alice".into())
-            .await
-            .unwrap();
+        let identity = Identity::create(
+            directory.path(),
+            &vault,
+            "Alice".into(),
+            crate::test_support::now(),
+        )
+        .await
+        .unwrap();
         let id = identity.credential.id();
         let owner = identity.public.owner;
         let node = identity.node.node_id();
-        let store = identity.open_store(directory.path()).await.unwrap();
+        let store = identity
+            .open_store(directory.path(), crate::test_support::now())
+            .await
+            .unwrap();
         drop(store); // Simulate the committed bootstrap response being lost.
         let identity = Identity::load(directory.path(), &vault)
             .await
@@ -651,15 +684,23 @@ mod tests {
         assert_eq!(identity.credential.id(), id);
         assert_eq!(identity.public.owner, owner);
         assert_eq!(identity.node.node_id(), node);
-        let store = identity.open_store(directory.path()).await.unwrap();
+        let store = identity
+            .open_store(directory.path(), crate::test_support::now())
+            .await
+            .unwrap();
         assert_eq!(store.state().authority().credentials().count(), 1);
         drop(store);
         vault.delete("application-credential").await.unwrap();
         assert!(Identity::load(directory.path(), &vault).await.is_err());
         assert!(
-            Identity::create(directory.path(), &vault, "Alice".into())
-                .await
-                .is_err()
+            Identity::create(
+                directory.path(),
+                &vault,
+                "Alice".into(),
+                crate::test_support::now()
+            )
+            .await
+            .is_err()
         );
     }
     #[tokio::test]
@@ -668,12 +709,22 @@ mod tests {
         let b = tempfile::tempdir().unwrap();
         let sa = tempfile::tempdir().unwrap();
         let sb = tempfile::tempdir().unwrap();
-        let alice = Identity::create(a.path(), &Vault::fixture(sa.path()), "Alice".into())
-            .await
-            .unwrap();
-        let bob = Identity::create(b.path(), &Vault::fixture(sb.path()), "Bob".into())
-            .await
-            .unwrap();
+        let alice = Identity::create(
+            a.path(),
+            &Vault::fixture(sa.path()),
+            "Alice".into(),
+            crate::test_support::now(),
+        )
+        .await
+        .unwrap();
+        let bob = Identity::create(
+            b.path(),
+            &Vault::fixture(sb.path()),
+            "Bob".into(),
+            crate::test_support::now(),
+        )
+        .await
+        .unwrap();
         assert_ne!(alice.public.owner, bob.public.owner);
         assert_ne!(
             alice.node.node_key().public_key().bytes(),

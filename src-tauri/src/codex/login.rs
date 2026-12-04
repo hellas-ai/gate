@@ -3,7 +3,6 @@
 use crate::vault::Vault;
 use anyhow::{Context, anyhow, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use hellas_auth::authority::UnixMillis;
 use hellas_sdk::FetchRoute;
 use reqwest::{Client, RequestBuilder, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -17,8 +16,9 @@ const ISSUER: &str = "https://auth.openai.com";
 /// Refresh a bearer this long before it expires.
 const REFRESH_SKEW_SECONDS: u64 = 120;
 
-/// The node's clock, shared with its authority coordinator.
-pub(crate) type Clock = Arc<dyn Fn() -> UnixMillis + Send + Sync>;
+/// A context of the node's runtime: its clock is the authority's, and its
+/// timers bound the Codex stream.
+pub(crate) type Clock = Arc<commonware_runtime::tokio::Context>;
 
 pub(crate) struct Login {
     vault: Vault,
@@ -64,6 +64,11 @@ impl Login {
             clock,
             pending: Mutex::default(),
         })
+    }
+
+    /// The runtime context the sign-in reads time from.
+    pub(super) fn clock(&self) -> Clock {
+        self.clock.clone()
     }
 
     /// Start device sign-in for a route and return the code the owner enters.
@@ -128,7 +133,7 @@ impl Login {
             .read(route)
             .await?
             .context("sign in to ChatGPT for this route in Gate")?;
-        let now = (self.clock)().0 / 1000;
+        let now = crate::control::now(&self.clock).0 / 1000;
         if claims(&current.access_token)
             .and_then(|claims| claims["exp"].as_u64())
             .is_some_and(|expires| expires > now.saturating_add(REFRESH_SKEW_SECONDS))

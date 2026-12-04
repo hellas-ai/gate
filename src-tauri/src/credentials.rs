@@ -277,7 +277,7 @@ pub async fn issue_admin(
             held
         }
         None => {
-            let now = UnixMillis::now()?;
+            let now = local.now();
             let mut scope = local.identity.public.owner_scope.clone();
             let status = session.status().await?;
             let bound = local.coordinator.provider().await?.is_some();
@@ -386,6 +386,7 @@ mod tests {
         )
         .unwrap();
         let (client, _) = hellas_sdk::node_control::connect_local(
+            &local.coordinator.context(),
             &local.socket,
             tls.clone(),
             server.clone(),
@@ -404,6 +405,7 @@ mod tests {
         assert_eq!(status.generation, 1);
         assert!(
             hellas_sdk::node_control::connect_local(
+                &local.coordinator.context(),
                 &local.socket,
                 tls.clone(),
                 server.clone(),
@@ -424,6 +426,7 @@ mod tests {
             hellas_wire::WireCode::PermissionDenied
         );
         let (approved, _) = hellas_sdk::node_control::connect_local(
+            &local.coordinator.context(),
             &local.socket,
             tls,
             server,

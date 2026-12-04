@@ -46,7 +46,7 @@ function serve():string{
   <form id="subscription-login">${field("service","Service","codex")}${field("method","Method","responses")}<button>Start device sign-in</button><button name="forget" value="1">Forget saved account</button></form></details>
   <details><summary>OpenAI Responses backend</summary><form id="openai-backend">${field("service","Service","openai")}${field("method","Method","responses")}${field("secret","API key (leave empty to keep the current key)","","password",false)}<button>Approve backend</button></form></details>
   <details><summary>Add or change HTTP backend</summary><form id="endpoint">${field("service","Service")}${field("method","Method")}${area("hosts","Exact allowed DNS hosts") }${area("plainHttpHosts","Hosts allowed over plain HTTP, without TLS (normally none; each must be listed above)","",false)}<label><input name="private" type="checkbox">Explicitly permit private network addresses</label>${area("keys","Credential scopes (JSON array)","[]")}<p>Each scope has origins, paths, methods, header and secret. Supply the full header value, including Bearer when needed. Scopes must not overlap. This replaces the backend’s scopes; supply every secret when changing its settings. Keys are write-only.</p><button>Approve endpoint</button></form></details>
-  <details open id="resource-editor"><summary>Configure resource</summary>${resourceForm(provider.defaultResponseLimits)}</details>
+  <details open id="resource-editor"><summary>Configure resource</summary>${resourceForm(provider.defaultResponseLimits,provider.defaultMaxOutputTokens)}</details>
   <h2>Resources</h2>${provider.resources.map(r=>`<article><h3>${e(r.name)}</h3><p>${resourceSummary(r)}</p><button data-action="edit-resource" data-id="${e(r.name)}">Edit resource</button></article>`).join("")}${paidServeFields(provider.resources)}`;
 }
 function contactsView(contacts:T.ContactView[],shares:T.ShareView[],access:T.AccessView[]):string{
@@ -101,7 +101,7 @@ async function action(button:HTMLButtonElement):Promise<void>{
     const selected=provider.resources.find(r=>r.name===record);
     const editor=root.querySelector<HTMLDetailsElement>("#resource-editor");
     const form=editor?.querySelector("form");
-    if(selected && editor && form){form.outerHTML=resourceForm(provider.defaultResponseLimits,selected);editor.open=true;editor.scrollIntoView();}
+    if(selected && editor && form){form.outerHTML=resourceForm(provider.defaultResponseLimits,provider.defaultMaxOutputTokens,selected);editor.open=true;editor.scrollIntoView();}
     return;
   }
   else if(action==="remove-endpoint"){if(!await approve(`Remove ${button.dataset.service}/${button.dataset.method} from the provider configuration? To remove a saved subscription login, choose Forget saved account.`))return;await api.configureProvider(provider.revision,{kind:"removeEndpoint",service:button.dataset.service??"",method:button.dataset.method??""});}

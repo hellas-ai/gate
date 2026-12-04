@@ -1703,6 +1703,7 @@ async fn restricted_session(
     )
     .unwrap();
     let (client, _) = hellas_sdk::node_control::connect_local(
+        &local.coordinator.context(),
         &local.socket,
         tls,
         server,

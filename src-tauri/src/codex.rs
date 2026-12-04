@@ -6,7 +6,7 @@ mod login;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use login::{Clock, Login};
+pub(crate) use login::Login;
 
 use anyhow::{Context, ensure};
 use hellas_adaptors::openai::responses::fetch::{
@@ -31,9 +31,9 @@ const ENDPOINT: &str = "https://chatgpt.com/backend-api/codex/responses";
 
 pub(crate) fn contract() -> anyhow::Result<FetchContract> {
     Ok(FetchContract::new(
-        "gate-codex-responses-5",
+        "gate-codex-responses-6",
         FetchSchema::StatelessResponsesV1,
-        "gate-codex-driver-1",
+        "gate-codex-driver-2",
         FetchEgress::FixedHttps(ENDPOINT.into()),
     )?)
 }
@@ -97,6 +97,7 @@ impl FetchProvider for Driver {
                 request.body.as_bytes().to_vec(),
                 &request.idempotency_key(),
                 "Codex Responses",
+                self.login.clock(),
             )
             .await
         })

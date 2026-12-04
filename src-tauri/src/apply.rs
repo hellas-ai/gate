@@ -118,17 +118,14 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
             !share.allowances.is_empty() && share.allowances.len() <= 16,
             "select 1 to 16 allowances"
         );
-        share
-            .period
-            .expires(hellas_auth::authority::UnixMillis::now()?)?;
+        share.period.expires(local.now())?;
     }
     for key in &document.gateway_keys {
         ensure!(
             !document.revoke_gateway_keys.contains(&key.request_id),
             "one gateway key cannot be both active and revoked"
         );
-        key.period
-            .expires(hellas_auth::authority::UnixMillis::now()?)?;
+        key.period.expires(local.now())?;
     }
     for quota in &document.quotas {
         let _: hellas_auth::authority::GrantId = quota.allowance.parse()?;

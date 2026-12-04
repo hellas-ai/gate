@@ -80,10 +80,7 @@ impl Clients {
                             )?,
                     "imported access belongs to another person or device"
                 );
-                ensure!(
-                    access.expires > UnixMillis::now()?,
-                    "imported access expired"
-                );
+                ensure!(access.expires > local.now(), "imported access expired");
                 let offer = access
                     .offers
                     .iter()
@@ -91,7 +88,7 @@ impl Clients {
                         Ok(
                             hellas_authority::model::grant::records::SignedOffer::decode(
                                 &STANDARD.decode(s)?,
-                                UnixMillis::now()?,
+                                local.now(),
                             )?,
                         )
                     })
@@ -225,7 +222,8 @@ impl Clients {
             .backend(&selected.id)
             .context("configured backend is unavailable")?;
         let mut quoted = active.clone();
-        quoted.quote().await?;
+        // The SDK bounds the quote with the paid client's own timeout.
+        quoted.quote(None).await?;
         ensure!(quoted.fetch_routes().iter().any(|(schema, route)| {
             matches!(route, hellas_rpc::protocol::invocation::fetch::FetchRoutePolicy::SealedRoute { service, method }
                 if *service == selected.service && *method == selected.method)

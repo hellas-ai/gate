@@ -24,4 +24,6 @@ pub mod provider_identity;
 pub mod provider_setup;
 pub mod run;
 pub mod state;
+#[cfg(test)]
+pub(crate) mod test_support;
 pub mod vault;

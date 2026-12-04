@@ -1,7 +1,7 @@
 import type { AllowanceInput, ResourceInput, ResponsesLimitsInput } from "./types.ts";
 import { area, checked, escapeHtml as e, field, lines, number, select, text } from "./forms.ts";
 
-export function resourceForm(defaults: ResponsesLimitsInput, current?: ResourceInput): string {
+export function resourceForm(defaults: ResponsesLimitsInput, defaultCap: number, current?: ResourceInput): string {
   const responses = current?.resource.kind === "openAi" ? current.resource : undefined;
   const http = current?.resource.kind === "http" ? current.resource : undefined;
   const limits = responses?.limits ?? defaults;
@@ -10,7 +10,7 @@ export function resourceForm(defaults: ResponsesLimitsInput, current?: ResourceI
     ${select("kind", "Resource type", [["http", "HTTP(S)"], ["openAi", "Responses"]], current?.resource.kind)}
     <fieldset data-kind="openAi" ${responses ? "" : "hidden disabled"}>
       ${field("model", "Allowed model", responses?.model)}
-      ${field("tokens", "Maximum output tokens (no more than the streamed events)", String(responses?.maxOutputTokens ?? limits.maxOutputEvents), "number")}
+      ${field("tokens", "Maximum output tokens (at most 31/32 of the streamed events)", String(responses?.maxOutputTokens ?? defaultCap), "number")}
       ${field("bodyBytes", "Maximum request body bytes", String(limits.maxRequestBodyBytes), "number")}
       ${field("events", "Maximum streamed events", String(limits.maxOutputEvents), "number")}
       <label><input name="feeBearingTools" type="checkbox" ${responses?.allowFeeBearingTools ? "checked" : ""}>Allow fee-bearing built-in tools (image generation, code containers)</label>

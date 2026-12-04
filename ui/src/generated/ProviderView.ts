@@ -3,4 +3,8 @@ import type { ResourceInput } from "./ResourceInput.ts";
 import type { ResponsesLimitsInput } from "./ResponsesLimitsInput.ts";
 import type { UpstreamView } from "./UpstreamView.ts";
 
-export type ProviderView = { revision: number, defaultResponseLimits: ResponsesLimitsInput, upstreams: Array<UpstreamView>, resources: Array<ResourceInput>, };
+export type ProviderView = { revision: number, defaultResponseLimits: ResponsesLimitsInput, 
+/**
+ * The largest output cap those limits allow (31/32 of the event limit).
+ */
+defaultMaxOutputTokens: number, upstreams: Array<UpstreamView>, resources: Array<ResourceInput>, };

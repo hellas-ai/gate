@@ -242,6 +242,8 @@ pub struct ProviderView {
     #[serde(with = "ResponsesLimitsInput")]
     #[cfg_attr(feature = "desktop", ts(as = "ResponsesLimitsInput"))]
     pub default_response_limits: hellas_sdk::daemon_config::ResponsesLimits,
+    /// The largest output cap those limits allow (31/32 of the event limit).
+    pub default_max_output_tokens: u32,
     pub upstreams: Vec<UpstreamView>,
     pub resources: Vec<ResourceInput>,
 }

@@ -212,12 +212,24 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     let sb = tempfile::tempdir().unwrap();
     let av = Vault::fixture(sa.path());
     let bv = Vault::fixture(sb.path());
-    crate::identity::Identity::fixture(a.path(), &av, "Alice".into(), ALICE.scalar())
-        .await
-        .unwrap();
-    crate::identity::Identity::fixture(b.path(), &bv, "Bob".into(), BOB.scalar())
-        .await
-        .unwrap();
+    crate::identity::Identity::fixture(
+        a.path(),
+        &av,
+        "Alice".into(),
+        ALICE.scalar(),
+        crate::test_support::now(),
+    )
+    .await
+    .unwrap();
+    crate::identity::Identity::fixture(
+        b.path(),
+        &bv,
+        "Bob".into(),
+        BOB.scalar(),
+        crate::test_support::now(),
+    )
+    .await
+    .unwrap();
     let alice = AppState::with_vault(a.path(), av).await.unwrap();
     let bob = AppState::with_vault(b.path(), bv).await.unwrap();
     let ast = alice.status().await.unwrap();
@@ -435,13 +447,16 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             .backend
             .fetch(
                 &target.id,
-                Arc::new(hellas_gateway::jobs::Jobs::default())
-                    .admit(&hellas_gateway::jobs::Request {
-                        origin: hellas_gateway::jobs::Origin::Local,
-                        method: "POST".into(),
-                        path: "/run".into(),
-                    })
-                    .unwrap(),
+                Arc::new(hellas_gateway::jobs::Jobs::new(
+                    Default::default(),
+                    crate::test_support::context(),
+                ))
+                .admit(&hellas_gateway::jobs::Request {
+                    origin: hellas_gateway::jobs::Origin::Local,
+                    method: "POST".into(),
+                    path: "/run".into(),
+                })
+                .unwrap(),
                 hellas_gateway::WorkFetchRequest {
                     service: target.service.clone(),
                     method: target.method.clone(),
@@ -470,6 +485,11 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         .unwrap();
     drop(replacement);
     drop(target);
+    // Bob's daemon keeps its funded channel's journal open for as long as it
+    // runs, so an independent session reopens the channel only once it stops.
+    drop(bl);
+    assert!(bob.shutdown().await.unwrap());
+    drop(bob);
     let endpoint =
         hellas_sdk::iroh::Endpoint::builder(hellas_sdk::iroh::endpoint::presets::Minimal)
             .bind()
@@ -605,6 +625,10 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         "reopening must not execute the request again"
     );
     eprintln!("real-chain fixture: funded Run and retained payment verified");
+    let bob = AppState::with_vault(b.path(), Vault::fixture(sb.path()))
+        .await
+        .unwrap();
+    let bl = bob.local().await.unwrap();
     FundedGateway {
         directories: [a, b, sa, sb],
         devnet,

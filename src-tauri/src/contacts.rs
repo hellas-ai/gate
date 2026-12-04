@@ -240,7 +240,7 @@ pub async fn share_session(
                 &session.client,
                 GrantId(session.authorization.as_slice().try_into()?),
                 generation,
-                UnixMillis::now()?,
+                local.now(),
                 hellas_share::FriendGrant {
                     id: Some(id),
                     contact: hellas_sdk::contact::Contact {
@@ -353,7 +353,7 @@ pub async fn import(
         &local.identity.public.owner,
         &holder,
     )?;
-    ensure!(bundle.expires > UnixMillis::now()?, "access bundle expired");
+    ensure!(bundle.expires > local.now(), "access bundle expired");
     let imported = Imported {
         authority: bundle.authority,
         authorization: bundle.authorization,

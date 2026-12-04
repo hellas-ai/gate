@@ -24,7 +24,8 @@ async fn signed_request_uses_the_signed_in_account_and_projects_the_stream() {
     let origin = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     let temp = tempfile::tempdir().unwrap();
     let vault = crate::vault::Vault::fixture(temp.path());
-    let clock: Clock = Arc::new(|| hellas_auth::authority::UnixMillis(50_000));
+    let clock: login::Clock = Arc::new(crate::test_support::context());
+    let now = crate::control::now(&clock).0 / 1000;
     let route = FetchRoute::new("my-account", "responses");
     let jwt = |exp| {
         format!(
@@ -35,7 +36,8 @@ async fn signed_request_uses_the_signed_in_account_and_projects_the_stream() {
             )
         )
     };
-    let fresh = jwt(10000);
+    // Fresh well beyond the refresh skew; expired long ago.
+    let fresh = jwt(now + 10_000);
     let expired = jwt(1);
     let fresh_at_server = fresh.clone();
     let server = tokio::spawn(async move {
