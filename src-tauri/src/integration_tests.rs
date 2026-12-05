@@ -1962,8 +1962,16 @@ async fn transport_port_persists_and_failed_bind_is_repaired_through_control() {
     let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let busy = probe.local_addr().unwrap().port();
     assert!(app.save_listen_port(Some(busy)).await.is_err());
-    assert_eq!(app.status().await.unwrap().listen_port, Some(0));
-    assert_eq!(app.status().await.unwrap().bound_addresses, bound);
+    let after_failed_bind = app.status().await.unwrap();
+    assert_eq!(after_failed_bind.listen_port, Some(0));
+    assert_eq!(after_failed_bind.provider.state, "running");
+    // Iroh can discover additional addresses while the original listener stays up.
+    assert!(
+        after_failed_bind
+            .bound_addresses
+            .iter()
+            .any(|address| bound.contains(address))
+    );
     assert!(
         app.local()
             .await
