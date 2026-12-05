@@ -246,6 +246,7 @@ pub struct ProviderView {
     pub default_max_output_tokens: u32,
     pub upstreams: Vec<UpstreamView>,
     pub resources: Vec<ResourceInput>,
+    pub metered_resources: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

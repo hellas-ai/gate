@@ -7,4 +7,4 @@ export type ProviderView = { revision: number, defaultResponseLimits: ResponsesL
 /**
  * The largest output cap those limits allow (31/32 of the event limit).
  */
-defaultMaxOutputTokens: number, upstreams: Array<UpstreamView>, resources: Array<ResourceInput>, };
+defaultMaxOutputTokens: number, upstreams: Array<UpstreamView>, resources: Array<ResourceInput>, meteredResources: Array<string>, };

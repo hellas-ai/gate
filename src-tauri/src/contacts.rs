@@ -591,19 +591,12 @@ pub(crate) fn resource_grant(
     document: &hellas_sdk::daemon_config::Document,
     allowance: AllowanceInput,
 ) -> anyhow::Result<hellas_share::ResourceGrant> {
-    use hellas_sdk::daemon_config::ResourceKind as Kind;
     let resource = document
         .resources
         .iter()
         .find(|r| r.name == allowance.resource)
         .with_context(|| format!("resource {} is not configured", allowance.resource))?;
-    let metered = match &resource.kind {
-        Kind::Responses { .. } => true,
-        Kind::Http { http } => {
-            http.accounting != hellas_authority::model::http_usage::AccountingProfile::None
-        }
-        Kind::Model { .. } => false,
-    };
+    let metered = crate::provider_setup::meters_input(&resource.kind);
     let requests =
         NonZeroU64::new(allowance.requests_per_day).context("requests per day must be positive")?;
     let tokens = (

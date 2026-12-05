@@ -82,7 +82,22 @@ pub fn view_document(document: &Document, revision: u64) -> anyhow::Result<Provi
         ),
         upstreams,
         resources,
+        metered_resources: document
+            .resources
+            .iter()
+            .filter(|resource| meters_input(&resource.kind))
+            .map(|resource| resource.name.clone())
+            .collect(),
     })
+}
+pub(crate) fn meters_input(kind: &DaemonResourceKind) -> bool {
+    match kind {
+        DaemonResourceKind::Responses { .. } => true,
+        DaemonResourceKind::Http { http } => {
+            http.accounting != hellas_authority::model::http_usage::AccountingProfile::None
+        }
+        DaemonResourceKind::Model { .. } => false,
+    }
 }
 fn input(document: &Document, resource: &Resource) -> anyhow::Result<ResourceInput> {
     let BackendKind::Fetch {
@@ -562,6 +577,12 @@ mod tests {
             },
         };
         resources(&mut document, vec![resource.clone()]).unwrap();
+        assert!(
+            view_document(&document, 0)
+                .unwrap()
+                .metered_resources
+                .is_empty()
+        );
         let DaemonResourceKind::Http { http } = &mut document.resources[0].kind else {
             unreachable!()
         };
@@ -589,6 +610,10 @@ mod tests {
             unreachable!()
         };
         assert_eq!(*http, expected);
+        assert_eq!(
+            view_document(&document, 0).unwrap().metered_resources,
+            ["chat"]
+        );
     }
 
     #[test]

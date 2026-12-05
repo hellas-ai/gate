@@ -45,11 +45,11 @@ export function resourceSummary(input: ResourceInput): string {
     `${route} · ${e(r.model)} · ${r.maxOutputTokens} output tokens · ${r.limits.maxRequestBodyBytes} request bytes · ${r.limits.maxOutputEvents} streamed events${r.allowFeeBearingTools ? " · fee-bearing tools allowed" : ""}`;
 }
 
-export function shareResource(input: ResourceInput, index: number): string {
-  // A metered (Responses) share always carries daily uncached and cached
+export function shareResource(input: ResourceInput, index: number, metered: boolean): string {
+  // A metered share always carries daily uncached and cached
   // input-token quotas, charged after each request from the reported usage.
   // Cached input is a vendor discount (about a tenth of the price), hence ten times the allowance.
-  const tokens = input.resource.kind === "openAi"
+  const tokens = metered
     ? `<label>Uncached input tokens per day<input name="tokens-${index}" type="number" value="200000000" required disabled></label>` +
       `<label>Cached input tokens per day (prompt-cache hits; most of a coding agent's input)<input name="cached-${index}" type="number" value="2000000000" required disabled></label>`
     : "";
@@ -58,14 +58,18 @@ export function shareResource(input: ResourceInput, index: number): string {
     <label>Requests per day<input name="quota-${index}" type="number" value="5000" required disabled></label>${tokens}</fieldset>`;
 }
 
-export function shareAllowances(data: FormData, resources: ResourceInput[]): AllowanceInput[] {
+export function shareAllowances(data: FormData, resources: ResourceInput[], meteredResources: string[]): AllowanceInput[] {
   const selected = new Set(data.getAll("resources").map(String));
   const concurrency = number(data, "concurrency");
-  return resources.flatMap((r, i) => selected.has(r.name) ? [{
-    resource: r.name, requestsPerDay: number(data, `quota-${i}`),
-    inputTokensPerDay: r.resource.kind === "openAi" ? number(data, `tokens-${i}`) : null,
-    cachedInputTokensPerDay: r.resource.kind === "openAi" ? number(data, `cached-${i}`) : null, maxInFlight: concurrency,
-  }] : []);
+  return resources.flatMap((r, i) => {
+    if (!selected.has(r.name)) return [];
+    const metered = meteredResources.includes(r.name);
+    return [{
+      resource: r.name, requestsPerDay: number(data, `quota-${i}`),
+      inputTokensPerDay: metered ? number(data, `tokens-${i}`) : null,
+      cachedInputTokensPerDay: metered ? number(data, `cached-${i}`) : null, maxInFlight: concurrency,
+    }];
+  });
 }
 
 export function updateResourceFields(event: Event): void {
