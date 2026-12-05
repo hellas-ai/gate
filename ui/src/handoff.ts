@@ -17,17 +17,8 @@ export function showAccess(bundle: string, macOS: boolean): void {
     void (async () => {
       if (button.dataset.handoff === "share") {
         await api.showAccessShareMenu(bundle);
-      } else if (macOS) {
-        if (await api.saveAccessFile(bundle)) feedback.textContent = "Saved the device access file.";
-      } else {
-        const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(bundle), c => c.charCodeAt(0))]));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "hellas.access";
-        dialog.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } else if (await api.saveAccessFile(bundle)) {
+        feedback.textContent = "Saved the device access file.";
       }
     })().catch(cause => { feedback.textContent = errorMessage(cause); })
       .finally(() => { button.disabled = false; });

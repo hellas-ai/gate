@@ -392,6 +392,33 @@ async fn encode_bundle(local: &LocalNode, shared: Shared) -> anyhow::Result<Stri
     };
     Ok(STANDARD.encode(bundle.encode()?))
 }
+#[cfg(any(feature = "desktop", test))]
+pub(crate) fn write_access_file(path: &Path, encoded: &str) -> anyhow::Result<()> {
+    ensure!(
+        path.extension().and_then(|extension| extension.to_str()) == Some("access"),
+        "Choose a filename ending in .access."
+    );
+    let bytes = decode_access_file(encoded)?;
+    hellas_private::write_secret_file(path, ".access-writing", &bytes)
+        .context("Could not save a private device access file")
+}
+
+#[cfg(any(feature = "desktop", test))]
+pub(crate) fn decode_access_file(encoded: &str) -> anyhow::Result<zeroize::Zeroizing<Vec<u8>>> {
+    let limit = hellas_sdk::access_bundle::MAX_ACCESS_BUNDLE_BYTES;
+    ensure!(
+        encoded.len() <= limit.div_ceil(3) * 4,
+        "The access file is too large."
+    );
+    let bytes = zeroize::Zeroizing::new(
+        STANDARD
+            .decode(encoded)
+            .context("The access file is invalid")?,
+    );
+    ensure!(bytes.len() <= limit, "The access file is too large.");
+    Ok(bytes)
+}
+
 pub async fn import(
     directory: &Path,
     local: &LocalNode,
@@ -946,8 +973,7 @@ mod tests {
         assert_eq!(reexported.credential.id(), bundle.credential.id());
         assert!(reexported.credential.expose_secret() == bundle.credential.expose_secret());
         let path = b.path().join("friend.access");
-        hellas_private::write_secret_file(&path, ".writing", &STANDARD.decode(&encoded).unwrap())
-            .unwrap();
+        write_access_file(&path, &encoded).unwrap();
         assert!(
             AccessBundle::load(&path, &recipient.identity.public.owner, &holder)
                 .unwrap()
