@@ -34,6 +34,42 @@ test("sharing metered HTTP resources submits both token quotas", async () => {
   ]);
 });
 
+test("a subscription upstream selects Responses and displays the current resource limits", async () => {
+  globalThis.window = { __TAURI__: { core: {} } };
+  const { resourceForm, resourceSummary } = await import("./src/resources.ts");
+  delete globalThis.window;
+  const provider = {
+    upstreams: [{ service: "codex", method: "responses", responses: true }],
+    defaultResponseLimits: { maxRequestBodyBytes: 8388608, maxOutputEvents: 32768 },
+    defaultMaxOutputTokens: 31744,
+  };
+  const resource = {
+    name: "coding", service: "codex", method: "responses",
+    resource: { kind: "openAi", model: "saved-model", maxOutputTokens: 32,
+      limits: { maxRequestBodyBytes: 1024, maxOutputEvents: 33 }, allowFeeBearingTools: false },
+  };
+  const html = resourceForm(provider);
+  assert.match(html, /codex \/ responses \(Responses\)/);
+  assert.match(html, /<option value="openAi" selected>/);
+  assert.match(html, /name="tokens" type="number" value="31744" min="1" max="31744"/);
+  assert.match(html, /name="bodyBytes" type="number" value="8388608" min="1" max="8388608"/);
+  assert.match(html, /name="feeBearingTools" type="checkbox"\s*>/);
+  assert.match(resourceForm(provider, resource), /name="tokens" type="number" value="32" min="1" max="32"/);
+  assert.match(resourceSummary(resource), /Model: saved-model/);
+});
+
+test("wire errors and approval timeouts have readable messages", async () => {
+  globalThis.window = { __TAURI__: { core: {} } };
+  const { errorMessage } = await import("./src/api.ts");
+  delete globalThis.window;
+  assert.equal(errorMessage("PermissionDenied: node control authentication or authorization failed"),
+    "The local node did not authorize this operation.");
+  assert.equal(errorMessage("Save resource: InvalidArgument: invalid node control request"),
+    "Gate could not apply these settings. Check the values and try again.");
+  assert.match(errorMessage("owner approval timed out; approve within 60 seconds"),
+    /^Owner approval timed out.*60 seconds/);
+});
+
 // Run the shipped bundle against the Tauri/DOM boundary needed for initial boot.
 test("a rejected first status call displays its cause on an existing error surface", async () => {
   const nodes = new Map();
@@ -41,7 +77,9 @@ test("a rejected first status call displays its cause on an existing error surfa
     html: "",
     set innerHTML(value) {
       this.html = value;
-      if (value.includes('id="error"')) nodes.set("#error", { textContent: "" });
+      for (const id of ["error", "message"]) {
+        if (value.includes(`id="${id}"`)) nodes.set(`#${id}`, { textContent: "" });
+      }
     },
     get innerHTML() { return this.html; },
     addEventListener() {},
@@ -61,7 +99,9 @@ test("a rejected first status call displays its cause on an existing error surfa
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
+        if (command === "startup_waits_for_keychain") return true;
         assert.equal(command, "get_status");
+        assert.match(nodes.get("#message").textContent, /^Waiting for Keychain access/);
         requests++;
         errorSurfacePrecededRequest = nodes.has("#error");
         throw { code: "unavailable", message: cause };
@@ -105,6 +145,7 @@ test("Gateway renders issued and pending keys with recovery actions", async () =
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
+        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return {
           identity: { initialized: true }, provider: { state: "stopped" }, gateway: { state: "stopped" },
         };
@@ -172,6 +213,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
       Channel: class {},
       async invoke(command, args) {
         if (command === "frontend_debug") return;
+        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return { identity: { initialized: true },
           provider: { state: "running" }, gateway: { state: "stopped" } };
         if (command === "provider_view") return { revision: 7, defaultResponseLimits: { maxRequestBodyBytes: 8388608, maxOutputEvents: 32768 }, defaultMaxOutputTokens: 31744, resources: [], upstreams: [] };
@@ -238,6 +280,7 @@ test("setup defaults to native passkeys and never falls back after a cancelled p
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
+        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return { identity: { initialized: false, detail: "Set up Gate" },
           provider: { state: "stopped" }, gateway: { state: "stopped" }, boundAddresses: [] };
         calls.push(command);
@@ -300,6 +343,7 @@ test("contact card is created only after explicit approval and cancellation pres
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
+        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return { identity: { initialized: true, contactCard: card },
           provider: { state: "running" }, gateway: { state: "stopped" }, boundAddresses: [] };
         calls.push(command);
