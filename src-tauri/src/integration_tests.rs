@@ -149,7 +149,11 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
         .await
         .unwrap();
     alice.set_provider(true).await.unwrap();
-    alice
+    let response_limits = hellas_sdk::daemon_config::ResponsesLimits {
+        max_request_body_bytes: 16_384.try_into().unwrap(),
+        max_output_events: 73.try_into().unwrap(),
+    };
+    let served = alice
         .configure_resource(
             alice.provider_view().await.unwrap().revision,
             ResourceInput {
@@ -159,11 +163,17 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
                 resource: ResourceKind::OpenAi {
                     model: "fixture-model".into(),
                     max_output_tokens: 64,
+                    limits: response_limits,
+                    allow_fee_bearing_tools: false,
                 },
             },
         )
         .await
         .unwrap();
+    assert!(
+        matches!(&served.resources[0].resource, ResourceKind::OpenAi { model, max_output_tokens: 64, limits, .. }
+        if model == "fixture-model" && *limits == response_limits)
+    );
     let contact = contacts::add(
         a.path(),
         ContactInput {
@@ -186,6 +196,8 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
             allowances: vec![AllowanceInput {
                 resource: "responses".into(),
                 requests_per_day: 2,
+                input_tokens_per_day: Some(5_000),
+                cached_input_tokens_per_day: Some(50_000),
                 max_in_flight: 1,
             }],
             period: crate::period::Period::Week,
@@ -194,6 +206,10 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
     )
     .await
     .unwrap();
+    let quota = alice.quota(&shared.allowances[0]).await.unwrap();
+    assert_eq!(quota.requests_per_day, Some(2));
+    assert_eq!(quota.input_tokens_per_day, Some(5_000));
+    assert_eq!(quota.cached_input_tokens_per_day, Some(50_000));
     let bundle = contacts::export(a.path(), &local, &shared.id)
         .await
         .unwrap();
@@ -517,6 +533,7 @@ async fn grant_https(
                 service: "web".into(),
                 method: "get".into(),
                 hosts: vec!["127.0.0.1".into()],
+                plain_http_hosts: vec![],
                 allow_private_addresses: true,
                 keys: vec![],
             },
@@ -531,7 +548,7 @@ async fn grant_https(
                 name: "page".into(),
                 service: "web".into(),
                 method: "get".into(),
-                resource: ResourceKind::Https {
+                resource: ResourceKind::Http {
                     origin: upstream.url.clone(),
                     paths: vec!["/".into()],
                     methods: vec!["GET".into()],
@@ -561,6 +578,8 @@ async fn grant_https(
             allowances: vec![AllowanceInput {
                 resource: "page".into(),
                 requests_per_day: 3,
+                input_tokens_per_day: None,
+                cached_input_tokens_per_day: None,
                 max_in_flight: 1,
             }],
             period: crate::period::Period::Week,
@@ -580,8 +599,8 @@ async fn grant_https(
                 method: "GET".into(),
                 headers: vec![],
                 body_base64: String::new(),
-                tls: Some(hellas_rpc::http_fetch::HttpTls {
-                    roots: hellas_rpc::http_fetch::HttpTrustRoots::Certificates {
+                tls: Some(hellas_rpc::HttpTls {
+                    roots: hellas_rpc::HttpTrustRoots::Certificates {
                         der_base64: vec![upstream.root.clone()],
                     },
                     spki_sha256: vec![],
@@ -748,23 +767,19 @@ async fn independent_authorities_with_the_same_credential_id_remain_usable_after
     carol.shutdown().await.unwrap();
 }
 
-fn paid_limits() -> PaidFetchLimitsInput {
-    PaidFetchLimitsInput {
-        max_request_body_bytes: 64 << 10,
-        max_output_events: 4096,
-        max_output_bytes: 4 << 20,
-        max_spool_bytes: 8 << 20,
-        max_encoded_result_frame: 4 << 20,
-        max_encoded_prepared_input: 128 << 10,
-        execution_timeout_ms: 300_000,
-    }
-}
-fn client_policy(policy: &PaidPolicyInput) -> PaidClientPolicyInput {
+fn client_policy(
+    policy: &PaidPolicyInput,
+    presentation: FetchPresentation,
+) -> PaidClientPolicyInput {
+    let (service, method) = match presentation {
+        FetchPresentation::Http => ("web", "get"),
+        FetchPresentation::Responses => ("openai", "responses"),
+    };
     PaidClientPolicyInput {
         chain: policy.chain.clone(),
-        service: policy.service.clone(),
-        method: policy.method.clone(),
-        presentation: policy.presentation,
+        service: service.into(),
+        method: method.into(),
+        presentation,
         fixed_price: policy.fixed_price,
     }
 }
@@ -777,9 +792,7 @@ fn paid_policy_fixture() -> PaidPolicyInput {
         .unwrap();
     PaidPolicyInput {
         chain: chain_input(&profile),
-        service: "openai".into(),
-        method: "responses".into(),
-        presentation: FetchPresentation::Responses,
+        resource: "page".into(),
         compute_credit_limit: 40,
         delivery_credit_limit: 40,
         fixed_price: 10,
@@ -802,14 +815,76 @@ fn paid_policy_fixture() -> PaidPolicyInput {
         max_open_offers: 16,
         channel_lifetime_blocks: 2000,
         redelegate_payout: true,
-        limits: paid_limits(),
     }
 }
 
 #[test]
-fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
+fn standing_paid_policy_sells_a_resource_on_its_own_terms() {
+    use hellas_rpc::protocol::invocation::{Admission, fetch::SharedTerms};
     let input = paid_policy_fixture();
-    let policy = crate::paid::standing_policy(&input).unwrap();
+    let mut document = hellas_sdk::daemon_config::Document::default();
+    for change in [
+        ProviderChange::Endpoint {
+            service: "web".into(),
+            method: "get".into(),
+            hosts: vec!["example.org".into()],
+            plain_http_hosts: vec![],
+            allow_private_addresses: false,
+            keys: vec![],
+        },
+        ProviderChange::OpenAi {
+            service: "openai".into(),
+            method: "responses".into(),
+            secret: None,
+        },
+    ] {
+        crate::provider_setup::change(&mut document, change).unwrap();
+    }
+    crate::provider_setup::resources(
+        &mut document,
+        vec![
+            ResourceInput {
+                name: "page".into(),
+                service: "web".into(),
+                method: "get".into(),
+                resource: ResourceKind::Http {
+                    origin: "https://example.org".into(),
+                    paths: vec!["/".into()],
+                    methods: vec!["GET".into()],
+                    account_backed: false,
+                    max_response_bytes: 4096,
+                    tls_roots: vec![],
+                },
+            },
+            ResourceInput {
+                name: "account".into(),
+                service: "openai".into(),
+                method: "responses".into(),
+                resource: ResourceKind::OpenAi {
+                    model: "test-model".into(),
+                    max_output_tokens: 128,
+                    limits: Default::default(),
+                    allow_fee_bearing_tools: false,
+                },
+            },
+        ],
+    )
+    .unwrap();
+    let policy = crate::paid::standing_policy(&input, &document).unwrap();
+    // The offer carries exactly the resource's signed terms, not a Gate-built route.
+    let page = document.resources[0]
+        .fetch_policy(&document.backends["web/get"])
+        .unwrap();
+    assert_eq!(policy.invocation_policy, page.paid_invocation_policy());
+    let [Admission::Fetch { admission }] = policy.invocation_policy.admissions.as_slice() else {
+        panic!("expected one HTTP admission");
+    };
+    let bound = admission.resource.as_ref().unwrap();
+    assert_eq!(bound.resource, page.resource);
+    assert_eq!(
+        bound.terms,
+        SharedTerms::Http(page.http.as_ref().unwrap().template())
+    );
     assert_eq!(
         policy.offers.a.cap,
         input.fixed_price * input.jobs_per_channel
@@ -819,18 +894,51 @@ fn standing_paid_policy_checks_capacity_limits_and_chain_bounds() {
         policy.offers.b.penalty.violation,
         input.provider_violation_penalty
     );
+    let mut unrestricted = input.clone();
+    unrestricted.resource = "account".into();
+    assert!(
+        crate::paid::standing_policy(&unrestricted, &document)
+            .unwrap_err()
+            .to_string()
+            .contains("admits any Responses request settings, so it cannot be sold")
+    );
+    // Nor a metered HTTP resource, nor one whose responses a paid job cannot deliver.
+    fn http(
+        document: &mut hellas_sdk::daemon_config::Document,
+    ) -> &mut hellas_authority::model::grant::resource::HttpResource {
+        match &mut document.resources[0].kind {
+            hellas_sdk::daemon_config::ResourceKind::Http { http } => http,
+            _ => unreachable!(),
+        }
+    }
+    let mut metered = document.clone();
+    http(&mut metered).model_policy = Some(vec![
+        hellas_authority::model::grant::resource::PathModelPolicy {
+            path: "/".into(),
+            models: vec!["m".into()],
+        },
+    ]);
+    let mut large = document.clone();
+    http(&mut large).max_response_bytes = (3 << 20) + 1;
+    for (document, refusal) in [
+        (metered, "which only a share checks, so it cannot be sold"),
+        (large, "a paid job can deliver, so it cannot be sold"),
+    ] {
+        let error = crate::paid::standing_policy(&input, &document).unwrap_err();
+        assert!(error.to_string().contains(refusal), "{error}");
+    }
     let mut collateral = input.clone();
     collateral.provider_violation_penalty = input.provider_deposit + 1;
     let mut offers = input.clone();
     offers.max_open_offers = 0;
-    let mut limits = input.clone();
-    limits.limits.max_output_events = 0;
+    let mut unknown = input.clone();
+    unknown.resource = "absent".into();
     let mut lifetime = input.clone();
     lifetime.channel_lifetime_blocks = hellas_chain::domain::MAX_EDGE_LIFETIME_BLOCKS + 1;
     let mut overflow = input.clone();
     overflow.jobs_per_channel = u64::MAX;
-    for invalid in [collateral, offers, limits, lifetime, overflow] {
-        assert!(crate::paid::standing_policy(&invalid).is_err());
+    for invalid in [collateral, offers, unknown, lifetime, overflow] {
+        assert!(crate::paid::standing_policy(&invalid, &document).is_err());
     }
 }
 
@@ -868,7 +976,7 @@ async fn paid_pool_settings_refuse_duplicate_owners_and_preserve_retained_channe
             assurance: RequiredAssurance::ProducerSigned,
             acceptance: Default::default(),
             timeout_seconds: 1,
-            policy: client_policy(&policy),
+            policy: client_policy(&policy, FetchPresentation::Responses),
         }],
     };
     let mut desired = desired_https(app.provider_view().await.unwrap());
@@ -973,7 +1081,7 @@ fn saving_one_provider_keeps_the_rest_of_its_pool() {
         assurance: RequiredAssurance::ProducerSigned,
         acceptance: Default::default(),
         timeout_seconds: 30,
-        policy: client_policy(&paid_policy_fixture()),
+        policy: client_policy(&paid_policy_fixture(), FetchPresentation::Responses),
     };
     let mut other = input.clone();
     other.provider = paid_address(4, 5);
@@ -1165,6 +1273,8 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
         allowance: share.allowances[0].clone(),
         expected_revision: quota.revision,
         requests_per_day: 1,
+        input_tokens_per_day: None,
+        cached_input_tokens_per_day: None,
         max_in_flight: 1,
     };
     alice.set_quota(edit.clone()).await.unwrap();
@@ -1183,6 +1293,8 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
         alice
             .set_quota(QuotaInput {
                 requests_per_day: 2,
+                input_tokens_per_day: None,
+                cached_input_tokens_per_day: None,
                 ..edit
             })
             .await
@@ -1195,9 +1307,11 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
         schema: 1,
         expected_provider_revision: view.revision,
         upstreams: vec![DesiredUpstream {
+            subscription: None,
             service: "web".into(),
             method: "get".into(),
             hosts: vec!["127.0.0.1".into()],
+            plain_http_hosts: vec![],
             allow_private_addresses: true,
             keys: vec![],
         }],
@@ -1211,6 +1325,8 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
             allowance: share.allowances[0].clone(),
             expected_revision: quota.revision,
             requests_per_day: 2,
+            input_tokens_per_day: None,
+            cached_input_tokens_per_day: None,
             max_in_flight: 1,
         }],
         provider_enabled: None,
@@ -1222,7 +1338,7 @@ async fn dynamic_and_declarative_quota_edits_share_authority_revision_and_counte
     let preview = alice.preview_apply(desired.clone()).await.unwrap();
     assert!(!preview.requires_passkey);
     let report = alice.apply_document(&preview.id).await.unwrap();
-    assert!(report.error.is_none());
+    assert!(report.error.is_none(), "{:?}", report.error);
     assert_eq!(report.applied.len(), 1);
     let quota = alice.quota(&share.allowances[0]).await.unwrap();
     assert_eq!(quota.requests_per_day, Some(2));
@@ -1346,7 +1462,7 @@ async fn shutdown_closes_opening_for_an_admitted_run_before_paid_target_start() 
             assurance: RequiredAssurance::ProducerSigned,
             acceptance: Default::default(),
             timeout_seconds: 1,
-            policy: client_policy(&policy),
+            policy: client_policy(&policy, FetchPresentation::Responses),
         }],
     })
     .await
@@ -1421,9 +1537,11 @@ fn desired_https(view: ProviderView) -> DesiredState {
         schema: 1,
         expected_provider_revision: view.revision,
         upstreams: vec![DesiredUpstream {
+            subscription: None,
             service: "web".into(),
             method: "get".into(),
             hosts: vec!["127.0.0.1".into()],
+            plain_http_hosts: vec![],
             allow_private_addresses: true,
             keys: vec![],
         }],
@@ -1459,7 +1577,7 @@ async fn stale_resource_and_retirement_previews_refuse_before_touching_live_work
     let (mut request, share) = grant_https(&alice, &bob, &upstream, "alice", 126).await;
     let desired = desired_https(alice.provider_view().await.unwrap());
     let mut update = desired.clone();
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut update.resources[0].resource
     {
@@ -1470,7 +1588,7 @@ async fn stale_resource_and_retirement_previews_refuse_before_touching_live_work
     retire.resources.clear();
     let stale_retire = alice.preview_apply(retire).await.unwrap();
     let mut newer = desired.resources[0].clone();
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut newer.resource
     {
@@ -1585,6 +1703,7 @@ async fn restricted_session(
     )
     .unwrap();
     let (client, _) = hellas_sdk::node_control::connect_local(
+        &local.coordinator.context(),
         &local.socket,
         tls,
         server,
@@ -1597,7 +1716,7 @@ async fn restricted_session(
     crate::control::Session::new(client, local.authorization())
 }
 #[tokio::test(flavor = "multi_thread")]
-async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly() {
+async fn late_auth_refusal_reports_the_share_uncertain_and_keeps_its_budgets() {
     use hellas_authority::model::grant::admin::{WorkControlCommand, WorkControlReply};
     let upstream = Upstream::start().await;
     let a = tempfile::tempdir().unwrap();
@@ -1636,6 +1755,8 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
         allowances: vec![AllowanceInput {
             resource: "page".into(),
             requests_per_day: 7,
+            input_tokens_per_day: None,
+            cached_input_tokens_per_day: None,
             max_in_flight: 1,
         }],
         period: crate::period::Period::Week,
@@ -1650,6 +1771,7 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
         &[
             hellas_authority::node::HOST_STATUS,
             hellas_authority::work_store::grant::WORK_ALLOWANCE_READ,
+            hellas_authority::work_store::grant::WORK_OFFER_EXPORT,
             hellas_authority::work_store::grant::WORK_BUDGET_CONFIGURE,
             hellas_authority::work_store::grant::WORK_ALLOWANCE_CONFIGURE,
             hellas_auth::authority::GRANT_ADMINISTER,
@@ -1660,27 +1782,12 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
         .await
         .unwrap();
     assert!(report.error.is_some());
-    assert!(report.uncertain.is_empty());
-    assert!(report.applied.iter().any(
-        |operation| operation.contains("Work ConfigureBudget") && operation.contains("Subject")
-    ));
+    // hellas-share made several writes before Auth refused the grant.
     assert!(
         report
-            .applied
+            .uncertain
             .iter()
-            .any(|operation| operation.contains("Work Create"))
-    );
-    assert!(
-        report
-            .applied
-            .iter()
-            .any(|operation| operation.contains("Publish share intent"))
-    );
-    assert!(
-        report
-            .unapplied
-            .iter()
-            .any(|operation| operation.contains("Auth grant"))
+            .any(|operation| operation.contains("Reconcile budgets, allowances and grant"))
     );
     assert!(
         report
@@ -1689,28 +1796,23 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
             .any(|operation| operation.starts_with("Finish "))
     );
     assert!(
-        !report.unapplied.iter().any(|operation| operation
-            .starts_with("Issue/reconcile exact share")
-            && !operation.contains(": Auth grant")),
-        "earlier Work commits cannot be reported wholly unapplied"
-    );
-    let saved: contacts::Shared = crate::vault::read(
-        &a.path()
+        !a.path()
             .join("shares")
-            .join(format!("{}.json", input.request_id)),
-    )
-    .unwrap()
-    .unwrap();
+            .join(format!("{}.json", input.request_id))
+            .exists()
+    );
     let owner = local.session(false).await.unwrap();
-    let WorkControlReply::Status { allowance, .. } = owner
-        .work(WorkControlCommand::Inspect {
-            id: saved.allowances[0],
-        })
-        .await
-        .unwrap()
+    let WorkControlReply::Allowances(allowances) =
+        owner.work(WorkControlCommand::List).await.unwrap()
     else {
-        panic!("committed allowance");
+        panic!("committed allowances");
     };
+    let carol_principal = carol.local().await.unwrap().identity.public.owner;
+    let allowance = allowances
+        .into_iter()
+        .find(|allowance| matches!(allowance.budget,
+            hellas_authority::model::grant::budget::BudgetNode::Subject { subject, .. } if subject == carol_principal))
+        .expect("committed allowance for Carol");
     let WorkControlReply::Budget { definition, .. } = owner
         .work(WorkControlCommand::InspectBudget {
             node: allowance.budget,
@@ -1726,7 +1828,9 @@ async fn late_auth_refusal_reports_committed_share_budgets_and_allowance_exactly
             .session(true)
             .await
             .unwrap()
-            .inspect(hellas_auth::authority::InspectionQuery::Grant { id: saved.issue.id })
+            .inspect(hellas_auth::authority::InspectionQuery::Grant {
+                id: input.request_id.parse().unwrap()
+            })
             .await
             .is_err()
     );
@@ -1772,7 +1876,7 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
     bob.initialize_software("Bob".into()).await.unwrap();
     grant_https(&alice, &bob, &upstream, "alice", 131).await;
     let mut desired = desired_https(alice.provider_view().await.unwrap());
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut desired.resources[0].resource
     {
@@ -1807,7 +1911,7 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
     };
     assert!(!active.contains(&original));
     desired.expected_provider_revision = alice.provider_view().await.unwrap().revision;
-    if let ResourceKind::Https {
+    if let ResourceKind::Http {
         max_response_bytes, ..
     } = &mut desired.resources[0].resource
     {
@@ -1831,7 +1935,7 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
         policy.revision.0, 3,
         "both successfully published configurations advance the revision"
     );
-    assert_eq!(policy.https.as_ref().unwrap().max_response_bytes, 16384);
+    assert_eq!(policy.http.as_ref().unwrap().max_response_bytes, 16384);
     desired.expected_provider_revision = alice.provider_view().await.unwrap().revision;
     let preview = alice.preview_apply(desired).await.unwrap();
     let again = alice.apply_document(&preview.id).await.unwrap();
@@ -1858,8 +1962,16 @@ async fn transport_port_persists_and_failed_bind_is_repaired_through_control() {
     let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let busy = probe.local_addr().unwrap().port();
     assert!(app.save_listen_port(Some(busy)).await.is_err());
-    assert_eq!(app.status().await.unwrap().listen_port, Some(0));
-    assert_eq!(app.status().await.unwrap().bound_addresses, bound);
+    let after_failed_bind = app.status().await.unwrap();
+    assert_eq!(after_failed_bind.listen_port, Some(0));
+    assert_eq!(after_failed_bind.provider.state, "running");
+    // Iroh can discover additional addresses while the original listener stays up.
+    assert!(
+        after_failed_bind
+            .bound_addresses
+            .iter()
+            .any(|address| bound.contains(address))
+    );
     assert!(
         app.local()
             .await
@@ -1951,7 +2063,7 @@ async fn provider_editor_commits_one_document_and_never_echoes_keys() {
         name: "page".into(),
         service: "web".into(),
         method: "get".into(),
-        resource: ResourceKind::Https {
+        resource: ResourceKind::Http {
             origin: "https://example.com".into(),
             paths: vec!["/".into()],
             methods: vec!["GET".into()],
@@ -1999,6 +2111,7 @@ async fn provider_editor_commits_one_document_and_never_echoes_keys() {
                 service: "web".into(),
                 method: "get".into(),
                 hosts: vec!["example.com".into()],
+                plain_http_hosts: vec![],
                 allow_private_addresses: false,
                 keys,
             },

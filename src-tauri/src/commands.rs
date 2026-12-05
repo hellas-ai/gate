@@ -80,6 +80,41 @@ pub async fn bind_provider(
         .map_err(ApiError::internal)
 }
 #[tauri::command]
+pub async fn begin_codex_login(
+    state: State<'_, Arc<AppState>>,
+    service: String,
+    method: String,
+) -> ApiResult<String> {
+    state
+        .begin_codex_login(service, method)
+        .await
+        .map_err(ApiError::internal)
+}
+#[tauri::command]
+pub async fn finish_codex_login(
+    state: State<'_, Arc<AppState>>,
+    expected: u64,
+    service: String,
+    method: String,
+    code: String,
+) -> ApiResult<bool> {
+    state
+        .finish_codex_login(expected, service, method, &code)
+        .await
+        .map_err(ApiError::internal)
+}
+#[tauri::command]
+pub async fn forget_codex_login(
+    state: State<'_, Arc<AppState>>,
+    service: String,
+    method: String,
+) -> ApiResult<()> {
+    state
+        .forget_codex_login(service, method)
+        .await
+        .map_err(ApiError::internal)
+}
+#[tauri::command]
 pub async fn configure_provider(
     state: State<'_, Arc<AppState>>,
     expected: u64,

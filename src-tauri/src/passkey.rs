@@ -408,9 +408,14 @@ mod tests {
         let secrets = tempfile::tempdir().unwrap();
         let vault = crate::vault::Vault::fixture(secrets.path());
         assert!(
-            crate::identity::Identity::create_native(directory.path(), &vault, "Alice".into())
-                .await
-                .is_err()
+            crate::identity::Identity::create_native(
+                directory.path(),
+                &vault,
+                "Alice".into(),
+                crate::test_support::now()
+            )
+            .await
+            .is_err()
         );
         assert!(!directory.path().join("installation.json").exists());
         assert!(vault.required("owner-software-passkey").await.is_err());

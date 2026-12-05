@@ -154,9 +154,7 @@ impl ProviderIdentity {
             let bytes = encoder.into_bytes();
             let (root, credential) =
                 tokio::task::spawn_blocking(move || AppleAppAttestRoot::create(&bytes)).await??;
-            let validation_time = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_secs();
+            let validation_time = local.now().0 / 1000;
             let registered = hellas_attestation::register_apple(
                 &credential,
                 hellas_attestation::apple_app_attest_root_ca(),

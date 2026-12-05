@@ -3,6 +3,37 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
+test("sharing metered HTTP resources submits both token quotas", async () => {
+  globalThis.window = { __TAURI__: { core: {} } };
+  let shareResource, shareAllowances;
+  try {
+    ({ shareResource, shareAllowances } = await import("./src/resources.ts"));
+  } finally {
+    delete globalThis.window;
+  }
+
+  const resource = {
+    service: "web", method: "fetch",
+    resource: { kind: "http", origin: "https://example.test" },
+  };
+  const resources = [{ ...resource, name: "metered" }, { ...resource, name: "plain" }];
+  assert.match(shareResource(resources[0], 0, true), /name="tokens-0".*name="cached-0"/s);
+  assert.doesNotMatch(shareResource(resources[1], 1, false), /name="(tokens|cached)-1"/);
+
+  const form = new FormData();
+  form.append("resources", "metered");
+  form.append("resources", "plain");
+  form.set("concurrency", "2");
+  form.set("quota-0", "10");
+  form.set("quota-1", "20");
+  form.set("tokens-0", "100");
+  form.set("cached-0", "1000");
+  assert.deepEqual(shareAllowances(form, resources, ["metered"]), [
+    { resource: "metered", requestsPerDay: 10, inputTokensPerDay: 100, cachedInputTokensPerDay: 1000, maxInFlight: 2 },
+    { resource: "plain", requestsPerDay: 20, inputTokensPerDay: null, cachedInputTokensPerDay: null, maxInFlight: 2 },
+  ]);
+});
+
 // Run the shipped bundle against the Tauri/DOM boundary needed for initial boot.
 test("a rejected first status call displays its cause on an existing error surface", async () => {
   const nodes = new Map();
@@ -115,15 +146,12 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   nodes.set("#app", root);
   const values = {
     network: "fixture", genesisDigest: "11".repeat(32), thresholdIdentity: "22".repeat(48),
-    validators: "ws://localhost:1", service: "web", method: "get", presentation: "http",
+    validators: "ws://localhost:1", resource: "page",
     fixedPrice: "10", pollMs: "50", maxObservationAgeMs: "30000", jobsPerChannel: "10",
     providerDeposit: "1000", providerUnderstatementPenalty: "2", providerViolationPenalty: "10", providerMissedTurnPenalty: "4",
     clientDeposit: "0", clientUnderstatementPenalty: "0", clientMissedTurnPenalty: "0", maxOpenOffers: "4", channelLifetimeBlocks: "2000",
     redelegatePayout: "on", computeCreditLimit: "40", deliveryCreditLimit: "40",
     admissionBlocks: "8", dispatchBlocks: "4", deliveryBlocks: "2", graceBlocks: "6", minResponseWaitMs: "7500",
-    maxRequestBodyBytes: "65536", maxOutputEvents: "4096", maxOutputBytes: "4194304",
-    maxSpoolBytes: "8388608", maxEncodedResultFrame: "4194304", maxEncodedPreparedInput: "131072",
-    executionTimeoutMs: "300000",
   };
   const context = vm.createContext({
     document: {
@@ -146,7 +174,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
         if (command === "frontend_debug") return;
         if (command === "get_status") return { identity: { initialized: true },
           provider: { state: "running" }, gateway: { state: "stopped" } };
-        if (command === "provider_view") return { revision: 7, resources: [], upstreams: [] };
+        if (command === "provider_view") return { revision: 7, defaultResponseLimits: { maxRequestBodyBytes: 8388608, maxOutputEvents: 32768 }, defaultMaxOutputTokens: 31744, resources: [], upstreams: [] };
         if (command === "configure_paid_serve") { changes.push(args); return {}; }
         throw new Error(`unexpected command ${command}`);
       },
@@ -169,7 +197,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   assert.equal(changes.length, 1);
   assert.equal(changes[0].expected, 7);
   assert.equal(changes[0].input.policy.providerDeposit, 1000);
-  assert.equal(changes[0].input.policy.limits.maxOutputBytes, 4194304);
+  assert.equal(changes[0].input.policy.resource, "page");
   assert.equal(changes[0].input.policy.redelegatePayout, true);
   assert.equal("routes" in changes[0].input, false);
   assert.equal("policySalt" in changes[0].input.policy, false);
