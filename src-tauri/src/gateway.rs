@@ -19,16 +19,21 @@ pub(crate) async fn validate(
             )
             .into());
         }
-        http_route(route).validate()?;
+        http_route(route)?.validate()?;
     }
     Ok(selected)
 }
-fn http_route(route: &HttpRouteInput) -> hellas_gateway::HttpRoute {
-    hellas_gateway::HttpRoute {
-        path: route.path.clone(),
-        method: route.method.clone(),
-        url: route.url.clone(),
-        tls: Some(hellas_rpc::HttpTls {
+fn http_route(route: &HttpRouteInput) -> anyhow::Result<hellas_gateway::HttpRoute> {
+    let url =
+        reqwest::Url::parse(&route.url).context("enter an http:// or https:// upstream URL")?;
+    let tls = if url.scheme() == "http" {
+        ensure!(
+            route.tls_roots.is_empty(),
+            "trust roots apply only to an https:// upstream URL"
+        );
+        None
+    } else {
+        Some(hellas_rpc::HttpTls {
             roots: if route.tls_roots.is_empty() {
                 hellas_rpc::HttpTrustRoots::WebPki
             } else {
@@ -37,11 +42,17 @@ fn http_route(route: &HttpRouteInput) -> hellas_gateway::HttpRoute {
                 }
             },
             spki_sha256: vec![],
-        }),
+        })
+    };
+    Ok(hellas_gateway::HttpRoute {
+        path: route.path.clone(),
+        method: route.method.clone(),
+        url: route.url.clone(),
+        tls,
         headers: vec![],
         max_response_bytes: route.max_response_bytes,
         models: None,
-    }
+    })
 }
 fn validate_presentation(http: bool, presentation: FetchPresentation) -> anyhow::Result<()> {
     if http {
@@ -419,7 +430,7 @@ pub async fn configure(
                         let target = hellas_gateway::HttpTarget {
                             service: service.clone(),
                             method: method.clone(),
-                            route: http_route(&route),
+                            route: http_route(&route)?,
                         };
                         document.routes.push(hellas_gateway::Route {
                             backends: vec![id.clone()],
@@ -455,4 +466,39 @@ pub async fn configure(
         })
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gateway_routes_set_tls_according_to_the_upstream_scheme() {
+        let mut input = HttpRouteInput {
+            path: "/proxy".into(),
+            method: "GET".into(),
+            url: "http://127.0.0.1:11500/v1/models".into(),
+            max_response_bytes: 4096,
+            tls_roots: vec![],
+        };
+        assert!(
+            http_route(&input)
+                .unwrap()
+                .validate()
+                .unwrap()
+                .tls
+                .is_none()
+        );
+        input.tls_roots.push("example".into());
+        assert!(http_route(&input).is_err());
+        input.url = "https://example.org/".into();
+        input.tls_roots.clear();
+        assert!(matches!(
+            http_route(&input).unwrap().validate().unwrap().tls,
+            Some(hellas_rpc::HttpTls {
+                roots: hellas_rpc::HttpTrustRoots::WebPki,
+                ..
+            })
+        ));
+    }
 }

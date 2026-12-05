@@ -446,7 +446,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_responses_resource_restricts_only_the_model_and_cap() {
+    fn a_responses_resource_enforces_model_cap_and_fee_tool_opt_in() {
         let mut document = Document::default();
         change(
             &mut document,
@@ -490,7 +490,10 @@ mod tests {
             ResponsesSettings::Unrestricted(Default::default())
         );
         let image = br#"{"model":"m","max_output_tokens":64,"input":"hi","tools":[{"type":"image_generation"}]}"#;
+        let search =
+            br#"{"model":"m","max_output_tokens":64,"input":"hi","tools":[{"type":"web_search"}]}"#;
         assert!(responses.matches(image).is_err());
+        assert!(responses.matches(search).is_err());
         // The owner's checkbox allows fee-bearing tools, and an edit can take it back.
         let mut allowed = resource.clone();
         let ResourceKind::OpenAi {
@@ -506,14 +509,16 @@ mod tests {
             unreachable!()
         };
         assert_eq!(responses.matches(image).unwrap(), 64);
+        assert_eq!(responses.matches(search).unwrap(), 64);
         assert_eq!(view_document(&document, 0).unwrap().resources, [allowed]);
         resources(&mut document, vec![resource]).unwrap();
         let DaemonResourceKind::Responses { responses, .. } = &document.resources[0].kind else {
             unreachable!()
         };
         assert!(responses.matches(image).is_err());
-        // Admission still enforces the model and the cap; everything else is the caller's.
-        let request = br#"{"model":"m","max_output_tokens":64,"input":"hi","tools":[{"type":"web_search"}],"reasoning":{"effort":"high"},"include":["reasoning.encrypted_content"]}"#;
+        assert!(responses.matches(search).is_err());
+        // A local shell and reasoning settings are available without the fee opt-in.
+        let request = br#"{"model":"m","max_output_tokens":64,"input":"hi","tools":[{"type":"shell","environment":{"type":"local"}}],"reasoning":{"effort":"high"},"include":["reasoning.encrypted_content"]}"#;
         assert_eq!(responses.matches(request).unwrap(), 64);
         assert!(
             responses

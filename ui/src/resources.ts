@@ -13,7 +13,7 @@ export function resourceForm(defaults: ResponsesLimitsInput, defaultCap: number,
       ${field("tokens", "Maximum output tokens (at most 31/32 of the streamed events)", String(responses?.maxOutputTokens ?? defaultCap), "number")}
       ${field("bodyBytes", "Maximum request body bytes", String(limits.maxRequestBodyBytes), "number")}
       ${field("events", "Maximum streamed events", String(limits.maxOutputEvents), "number")}
-      <label><input name="feeBearingTools" type="checkbox" ${responses?.allowFeeBearingTools ? "checked" : ""}>Allow fee-bearing built-in tools (image generation, code containers)</label>
+      <label><input name="feeBearingTools" type="checkbox" ${responses?.allowFeeBearingTools ? "checked" : ""}>Allow fee-bearing built-in tools (including web search and image generation)</label>
     </fieldset>
     <fieldset data-kind="http" ${responses ? "hidden disabled" : ""}>
       ${field("origin", "Origin (https://host, or http://host:port for a host the endpoint allows over plain HTTP)", http?.origin)}

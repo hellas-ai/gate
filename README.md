@@ -84,19 +84,20 @@ the backend's credential scopes.
 In Serve, edit a Responses resource to set its allowed model, output-token cap,
 maximum request body size and maximum streamed event count. The output-token
 cap may be at most 31/32 of the streamed event count, leaving events for tool
-calls and the end of the answer. Built-in tools that bill more
-than tokens (image generation, code containers) are refused unless you tick
-**Allow fee-bearing built-in tools**. A new resource starts from Hellas's
+calls and the end of the answer. Built-in tools that can incur separate
+charges, including web search, image generation, and hosted code execution,
+require **Allow fee-bearing built-in tools**. A new resource starts from Hellas's
 default limits, sized for coding agents (8 MiB requests, 32,768 streamed
 events, a 31,744-token output cap). A recipient's gateway asks for the cap
 when a request names none. Contacts shows these bounds when you choose
 resources for a friend. Each share sets requests per day; a metered resource
 (Responses, or HTTP with accounting) also needs uncached and cached input
 tokens per day (cached input is prompt-cache hits, most of a coding agent's
-input). A share runs 1 to 16 jobs at once (default 8). Each job that fails
-without verified usage can cost up to one context window, and at most
-max(N, 3) such jobs run per day. Gate gives each account at least 16 jobs at
-once so a share's limit is never capped by its account.
+input). A share runs 1 to 16 jobs at once (default 8). An unverified job can
+use up to one context window of the account's vendor usage. The daily limit
+for unverified jobs is the share's concurrency or three, whichever is higher.
+Gate gives each account at least 16 jobs at once so a share's limit is never
+capped by its account.
 Invalid settings leave the previous configuration serving. One daemon serves
 authorized and paid work.
 
@@ -143,9 +144,10 @@ Start Serve with a configured Fetch resource, then approve one standing paid
 policy for it with the owner passkey. The offer carries exactly that resource's
 terms and execution limits. A Responses resource that admits any request
 settings (as Gate's do) cannot be sold, nor can a metered HTTP resource or one
-whose response cap exceeds three quarters of a paid job's output bound. Set the price, jobs per channel,
-deposits, penalties and block windows. The client pays and the provider
-does the work on a single edge. Each side's penalties pay the counterparty.
+whose response cap exceeds three quarters of a paid job's output bound. Set the
+price, jobs per channel, deposits, penalties and block windows. The client pays
+and the provider does the work on a single edge. Each side's penalties pay the
+counterparty.
 A provider posting a deposit needs an owner-delegated coin of the exact amount
 with a deposit scope covering the amount, award, job price and lock height.
 The authority retains the policy and generates its salt. Stopping Serve stops
