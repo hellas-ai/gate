@@ -23,10 +23,14 @@ Build the app ad-hoc first, then embed the provisioning profile and apply the
 final Developer ID signature in one validated step:
 
 ```sh
-APPLE_SIGNING_IDENTITY=- cargo tauri build
+APPLE_SIGNING_IDENTITY=- ./macos/build.sh aarch64-apple-darwin
 ./macos/sign.sh path/to/gate.provisionprofile \
-  target/release/bundle/macos/Hellas\ Gate.app
+  target/aarch64-apple-darwin/release/bundle/macos/Hellas\ Gate.app
 ```
+
+The build script bundles the `hellas` CLI from the same locked Hellas revision
+as Gate's control SDK. The CLI is signed inside the app before the app itself
+is signed. Only the app receives the passkey entitlements.
 
 `macos/sign.sh` embeds the profile and signs with the entitlements extracted
 from it, narrowing the associated-domains entitlement to `webcredentials:hellas.ai`.

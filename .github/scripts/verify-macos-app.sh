@@ -9,6 +9,11 @@ test -f "$plist"
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" == "$version" ]]
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
 test -x "$app/Contents/MacOS/$executable"
+cli="$app/Contents/MacOS/hellas"
+test -x "$cli"
+[[ "$(/usr/bin/lipo -archs "$cli")" == arm64 ]]
+/usr/bin/codesign --verify --strict --verbose=2 "$cli"
+"$cli" --help | grep -Fq 'Hellas'
 [[ "$(/usr/bin/lipo -archs "$app/Contents/MacOS/$executable")" == arm64 ]]
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
 
@@ -19,6 +24,10 @@ if [[ "${2:-}" == --notarized ]]; then
   printf '%s\n' "$details" | grep -q '^Authority=Developer ID Application:'
   printf '%s\n' "$details" | grep -Fqx "TeamIdentifier=$APPLE_TEAM_ID"
   printf '%s\n' "$details" | grep -Eq '^CodeDirectory .*flags=.*runtime'
+  cli_details=$(/usr/bin/codesign --display --verbose=4 "$cli" 2>&1)
+  [[ "$(sed -n '/^Authority=/p' <<< "$cli_details")" == "$(sed -n '/^Authority=/p' <<< "$details")" ]]
+  grep -Fqx "TeamIdentifier=$APPLE_TEAM_ID" <<< "$cli_details"
+  grep -Eq '^CodeDirectory .*flags=.*runtime' <<< "$cli_details"
   /usr/bin/xcrun stapler validate "$app"
   /usr/sbin/spctl --assess --type execute --verbose=2 "$app"
 fi
