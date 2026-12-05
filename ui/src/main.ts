@@ -96,6 +96,10 @@ function updateFunding(): void {
     }
   }
 }
+root.addEventListener("input",event=>{
+  const input=event.target as HTMLInputElement;
+  if(input.form?.id==="resource"&&input.name==="events")updateResourceFields(event);
+});
 root.addEventListener("change",event=>{
   updateFunding();
   updateResourceFields(event);

@@ -53,8 +53,8 @@ static GateAccessPicker *activePicker;
 }
 @end
 
-bool hellas_gate_share_access(const uint8_t *bytes, size_t length) {
-    NSView *view = NSApp.keyWindow.contentView;
+bool hellas_gate_share_access(void *window, const uint8_t *bytes, size_t length) {
+    NSView *view = ((__bridge NSWindow *)window).contentView;
     if (!view || activePicker) return false;
     NSString *pattern = [NSTemporaryDirectory() stringByAppendingPathComponent:@"hellas-access-XXXXXX"];
     char *directoryPath = strdup(pattern.fileSystemRepresentation);

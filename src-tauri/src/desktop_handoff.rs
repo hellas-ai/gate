@@ -49,6 +49,7 @@ mod mac {
         ffi::{CStr, c_char, c_void},
         path::PathBuf,
     };
+    use tauri::Manager as _;
     use tokio::sync::oneshot;
     use zeroize::Zeroizing;
 
@@ -59,7 +60,7 @@ mod mac {
             context: *mut c_void,
             complete: extern "C" fn(*mut c_void, *const c_char),
         );
-        fn hellas_gate_share_access(bytes: *const u8, length: usize) -> bool;
+        fn hellas_gate_share_access(window: *mut c_void, bytes: *const u8, length: usize) -> bool;
     }
 
     pub async fn on_main<R: Send + 'static>(
@@ -106,9 +107,14 @@ mod mac {
 
     pub async fn share(app: &tauri::AppHandle, encoded: String) -> ApiResult<bool> {
         let bytes = decode(encoded)?;
+        let window = app
+            .get_webview_window("main")
+            .ok_or_else(|| ApiError::new("share", "The Gate window is unavailable."))?;
         on_main(app, move || {
-            // The native picker writes a private temporary file before returning.
-            if unsafe { hellas_gate_share_access(bytes.as_ptr(), bytes.len()) } {
+            let window = window.ns_window().map_err(ApiError::internal)?;
+            // The window stays alive on the main thread and the picker writes
+            // a private temporary file before returning.
+            if unsafe { hellas_gate_share_access(window, bytes.as_ptr(), bytes.len()) } {
                 Ok(true)
             } else {
                 Err(ApiError::new(

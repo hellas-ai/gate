@@ -48,3 +48,16 @@ button:hover { border-color: #56637a; }.primary { border-color: #6388c3; color: 
 [hidden] { display: none !important; }
 
 dialog p { white-space: pre-line; }
+
+dialog {
+  width: min(38rem, calc(100vw - 3rem));
+  padding: 24px;
+  border: 1px solid #343b4a;
+  border-radius: 12px;
+  color: #e9ecf2;
+  background: #151923;
+}
+dialog::backdrop { background: #05070bbb; }
+dialog h2 { margin-top: 0; }
+dialog a { color: #9bc1f1; }
+#device-sign-in strong { font: 700 1.5rem ui-monospace, SFMono-Regular, Menlo, monospace; }
