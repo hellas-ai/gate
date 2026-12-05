@@ -226,6 +226,7 @@ pub enum ProviderChange {
 #[cfg_attr(feature = "desktop", ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct UpstreamView {
+    pub responses: bool,
     pub service: String,
     pub method: String,
     pub hosts: Vec<String>,

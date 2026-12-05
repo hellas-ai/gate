@@ -8,6 +8,7 @@ use std::sync::{
 
 use commonware_runtime::{Runner as _, Supervisor as _};
 use hellas_gate::commands;
+use hellas_gate::desktop_handoff;
 use hellas_gate::state::AppState;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -59,6 +60,10 @@ fn run(context: commonware_runtime::tokio::Context) {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::startup_waits_for_keychain,
+            desktop_handoff::open_codex_page,
+            desktop_handoff::save_access_file,
+            desktop_handoff::show_access_share_menu,
             commands::get_status,
             commands::export_contact_card,
             commands::frontend_debug,
@@ -80,6 +85,7 @@ fn run(context: commonware_runtime::tokio::Context) {
             commands::configure_provider,
             commands::begin_codex_login,
             commands::finish_codex_login,
+            commands::cancel_codex_login,
             commands::forget_codex_login,
             commands::configure_resource,
             commands::set_provider,
@@ -97,6 +103,8 @@ fn run(context: commonware_runtime::tokio::Context) {
             commands::cancel_run,
             commands::list_contacts,
             commands::add_contact,
+            commands::preview_encoded_contact,
+            commands::add_encoded_contact,
             commands::list_shares,
             commands::share_access,
             commands::export_access,

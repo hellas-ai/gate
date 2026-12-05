@@ -24,6 +24,10 @@ pub fn frontend_debug(event: FrontendEvent) {
     tracing::debug!(target: "hellas_gate::ui", ?event, "frontend event");
 }
 #[tauri::command]
+pub fn startup_waits_for_keychain(state: State<'_, Arc<AppState>>) -> bool {
+    cfg!(target_os = "macos") && state.existing_installation()
+}
+#[tauri::command]
 pub async fn get_status(state: State<'_, Arc<AppState>>) -> ApiResult<AppStatus> {
     state.open_existing().await.map_err(ApiError::internal)?;
     state.status().await.map_err(ApiError::internal)
@@ -104,6 +108,18 @@ pub async fn finish_codex_login(
         .map_err(ApiError::internal)
 }
 #[tauri::command]
+pub async fn cancel_codex_login(
+    state: State<'_, Arc<AppState>>,
+    service: String,
+    method: String,
+    code: String,
+) -> ApiResult<()> {
+    state
+        .cancel_codex_login(service, method, &code)
+        .await
+        .map_err(ApiError::internal)
+}
+#[tauri::command]
 pub async fn forget_codex_login(
     state: State<'_, Arc<AppState>>,
     service: String,
@@ -159,6 +175,22 @@ pub async fn add_contact(
     state.add_contact(input).await.map_err(ApiError::internal)
 }
 #[tauri::command]
+pub fn preview_encoded_contact(encoded: String) -> ApiResult<ContactView> {
+    crate::contacts::preview_encoded(&encoded).map_err(ApiError::internal)
+}
+#[tauri::command]
+pub async fn add_encoded_contact(
+    state: State<'_, Arc<AppState>>,
+    encoded: String,
+    label: String,
+    confirmed_holder: bool,
+) -> ApiResult<ContactView> {
+    state
+        .add_encoded_contact(&encoded, label, confirmed_holder)
+        .await
+        .map_err(ApiError::internal)
+}
+#[tauri::command]
 pub async fn list_shares(state: State<'_, Arc<AppState>>) -> ApiResult<Vec<ShareView>> {
     state.shares().await.map_err(ApiError::internal)
 }
@@ -166,8 +198,12 @@ pub async fn list_shares(state: State<'_, Arc<AppState>>) -> ApiResult<Vec<Share
 pub async fn share_access(
     state: State<'_, Arc<AppState>>,
     input: ShareInput,
-) -> ApiResult<ShareView> {
-    state.share(input).await.map_err(ApiError::internal)
+) -> ApiResult<(ShareView, Result<String, ApiError>)> {
+    let (share, bundle) = state
+        .share_and_export(input)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok((share, bundle.map_err(ApiError::internal)))
 }
 #[tauri::command]
 pub async fn export_access(state: State<'_, Arc<AppState>>, id: String) -> ApiResult<String> {
