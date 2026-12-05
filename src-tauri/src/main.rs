@@ -60,6 +60,7 @@ fn run(context: commonware_runtime::tokio::Context) {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
+            commands::install_command_line_tool,
             commands::export_contact_card,
             commands::frontend_debug,
             commands::save_listen_port,

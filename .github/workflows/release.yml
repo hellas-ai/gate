@@ -59,7 +59,7 @@ jobs:
       - name: Build signed app
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: nix develop --no-update-lock-file --command cargo tauri build --target aarch64-apple-darwin --bundles app -- --locked
+        run: nix develop --no-update-lock-file --command ./macos/build.sh aarch64-apple-darwin
 
       - name: Sign app with provisioned passkey domain
         env:

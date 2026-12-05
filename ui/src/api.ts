@@ -19,6 +19,7 @@ export const api = {
   discardApply: (id:string):Promise<void> => call("discard_apply",{id}),
   quota: (id:string):Promise<T.QuotaView> => call("get_quota",{id}),
   setQuota: (input:T.QuotaInput):Promise<void> => call("set_quota",{input}),
+  installCommandLineTool: (): Promise<string> => call("install_command_line_tool"),
   status: (): Promise<T.AppStatus> => call("get_status"),
   exportContactCard: (): Promise<T.AppStatus> => call("export_contact_card"),
   initializeNative: (name: string): Promise<T.AppStatus> => call("initialize_native", { name }),
