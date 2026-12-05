@@ -30,8 +30,12 @@ pub(crate) const HOST: &str = "chatgpt.com";
 const ENDPOINT: &str = "https://chatgpt.com/backend-api/codex/responses";
 
 pub(crate) fn contract() -> anyhow::Result<FetchContract> {
+    contract_for_adaptor("gate-codex-responses-7")
+}
+
+fn contract_for_adaptor(adaptor: &str) -> anyhow::Result<FetchContract> {
     Ok(FetchContract::new(
-        "gate-codex-responses-6",
+        adaptor,
         FetchSchema::StatelessResponsesV1,
         "gate-codex-driver-2",
         FetchEgress::FixedHttps(ENDPOINT.into()),
@@ -44,10 +48,13 @@ pub(crate) fn open(
     route: &FetchRoute,
     configured: &FetchContract,
 ) -> anyhow::Result<FetchRouteEntry> {
-    ensure!(
-        configured == &contract()?,
-        "unrecognized external Responses contract"
-    );
+    let preserve_function_call_namespaces = configured == &contract()?;
+    if !preserve_function_call_namespaces {
+        ensure!(
+            configured == &contract_for_adaptor("gate-codex-responses-6")?,
+            "unrecognized external Responses contract"
+        );
+    }
     let environment = configured.manifest_id();
     Ok(FetchRouteEntry::new(
         Arc::new(Driver {
@@ -59,6 +66,7 @@ pub(crate) fn open(
         Arc::new(Adaptor {
             environment,
             platform: OpenAiResponsesAdaptorFactory::new()?,
+            preserve_function_call_namespaces,
         }),
         Default::default(),
     )?)
@@ -107,6 +115,7 @@ impl FetchProvider for Driver {
 struct Adaptor {
     environment: ContentId,
     platform: OpenAiResponsesAdaptorFactory,
+    preserve_function_call_namespaces: bool,
 }
 impl FetchAdaptorFactory for Adaptor {
     fn execution_environment(&self) -> ContentId {
@@ -117,10 +126,15 @@ impl FetchAdaptorFactory for Adaptor {
         let session = self.platform.create(call)?;
         let body = prepare(session.provider_request.body.as_bytes())
             .map_err(|_| FetchAdaptorError::failed("malformed Codex request"))?;
+        let projector = if self.preserve_function_call_namespaces {
+            ResponsesProjector::with_function_call_namespaces()
+        } else {
+            ResponsesProjector::default()
+        };
         Ok(FetchAdaptorSession {
             request_view: session.request_view,
             provider_request: PreparedFetchRequest::new(call, JsonBytes::new(body)),
-            projector: Box::new(ResponsesProjector::default()),
+            projector: Box::new(projector),
         })
     }
 }

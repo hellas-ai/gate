@@ -127,6 +127,14 @@ async fn signed_request_uses_the_signed_in_account_and_projects_the_stream() {
             .execution_environment(),
         environment
     );
+    let previous = contract_for_adaptor("gate-codex-responses-6").unwrap();
+    assert_ne!(previous.manifest_id(), environment);
+    assert_eq!(
+        open(&login, &route, &previous)
+            .unwrap()
+            .execution_environment(),
+        previous.manifest_id()
+    );
     let driver = Driver {
         login,
         route: route.clone(),
@@ -136,6 +144,7 @@ async fn signed_request_uses_the_signed_in_account_and_projects_the_stream() {
     let adaptor = Adaptor {
         environment,
         platform: OpenAiResponsesAdaptorFactory::new().unwrap(),
+        preserve_function_call_namespaces: true,
     };
     let signed = FetchCall::new(
         "my-account",
