@@ -47,8 +47,16 @@ impl Step {
             Self::RevokeShare(id) => format!("Revoke share grant and device credential {id}"),
             Self::RevokeKey(id) => format!("Revoke gateway key {id}"),
             Self::Quota(input) => format!(
-                "Set allowance {} to {} requests/day and concurrency {}",
-                input.allowance, input.requests_per_day, input.max_in_flight
+                "Set allowance {} to {} requests/day{} and concurrency {}",
+                input.allowance,
+                input.requests_per_day,
+                input
+                    .input_tokens_per_day
+                    .zip(input.cached_input_tokens_per_day)
+                    .map_or(String::new(), |(uncached, cached)| format!(
+                        ", {uncached} uncached and {cached} cached input tokens/day"
+                    )),
+                input.max_in_flight
             ),
             Self::PaidServe(_) => "Approve standing paid terms".into(),
             Self::PaidPool(input) => format!("Save typed paid pool {}", input.id),
@@ -110,23 +118,28 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
             !share.allowances.is_empty() && share.allowances.len() <= 16,
             "select 1 to 16 allowances"
         );
-        share
-            .period
-            .expires(hellas_auth::authority::UnixMillis::now()?)?;
+        share.period.expires(local.now())?;
     }
     for key in &document.gateway_keys {
         ensure!(
             !document.revoke_gateway_keys.contains(&key.request_id),
             "one gateway key cannot be both active and revoked"
         );
-        key.period
-            .expires(hellas_auth::authority::UnixMillis::now()?)?;
+        key.period.expires(local.now())?;
     }
     for quota in &document.quotas {
         let _: hellas_auth::authority::GrantId = quota.allowance.parse()?;
         ensure!(
-            quota.requests_per_day > 0 && quota.max_in_flight > 0,
+            quota.requests_per_day > 0
+                && quota.input_tokens_per_day != Some(0)
+                && quota.cached_input_tokens_per_day != Some(0)
+                && quota.max_in_flight > 0,
             "quota and concurrency must be positive"
+        );
+        ensure!(
+            quota.max_in_flight <= contacts::MAX_SHARE_IN_FLIGHT,
+            "jobs at once must be 1 to {}",
+            contacts::MAX_SHARE_IN_FLIGHT
         );
     }
     let session = local.session(false).await?;
@@ -148,7 +161,22 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                 && r.method == upstream.method
                 && matches!(r.resource, ResourceKind::OpenAi { .. })
         });
-        if responses {
+        if let Some(SubscriptionSource::Codex) = upstream.subscription {
+            ensure!(
+                upstream.hosts.is_empty()
+                    && upstream.plain_http_hosts.is_empty()
+                    && upstream.keys.is_empty()
+                    && !upstream.allow_private_addresses,
+                "Codex subscription has fixed egress and native login"
+            );
+            provider_setup::change(
+                &mut candidate,
+                ProviderChange::Codex {
+                    service: upstream.service,
+                    method: upstream.method,
+                },
+            )?;
+        } else if responses {
             ensure!(
                 upstream.keys.len() == 1,
                 "Responses requires one write-only backend key"
@@ -168,17 +196,18 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                     service: upstream.service,
                     method: upstream.method,
                     hosts: upstream.hosts,
+                    plain_http_hosts: upstream.plain_http_hosts,
                     allow_private_addresses: upstream.allow_private_addresses,
                     keys: upstream.keys,
                 },
             )?;
         }
         if let Some(old) = snapshot.document.backends.get(&id) {
-            candidate
+            let backend = candidate
                 .backends
                 .get_mut(&id)
-                .context("backend was not created")?
-                .max_in_flight = old.max_in_flight;
+                .context("backend was not created")?;
+            backend.max_in_flight = backend.max_in_flight.max(old.max_in_flight);
         }
     }
     provider_setup::resources(&mut candidate, document.resources)?;
@@ -186,13 +215,21 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
         provider_setup::enabled(&mut candidate, enabled);
     }
     provider_setup::sync_listener(&mut candidate);
+    if let Some(input) = &document.paid_serve {
+        crate::paid::validate_serve(input, &candidate)?;
+    }
+    // Each share's quotas must suit its resource as configured by this document.
+    for share in &document.shares {
+        for allowance in &share.allowances {
+            contacts::resource_grant(&candidate, allowance.clone())?;
+        }
+    }
     let mut steps = Vec::new();
     if candidate != snapshot.document {
         steps.push(Step::Configure(candidate));
     }
     steps.extend(document.contacts.into_iter().map(Step::Contact));
     if let Some(input) = document.paid_serve {
-        crate::paid::validate_serve(&input)?;
         steps.push(Step::PaidServe(Box::new(input)));
     }
     let mut pools = std::collections::BTreeSet::new();

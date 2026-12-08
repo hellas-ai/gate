@@ -1,8 +1,9 @@
+use commonware_runtime::Clock as _;
 use std::ffi::{CStr, CString, c_int};
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use libsqlite3_sys::{
     SQLITE_DONE, SQLITE_OK, SQLITE_OPEN_CREATE, SQLITE_OPEN_FULLMUTEX, SQLITE_OPEN_READWRITE,
@@ -18,12 +19,14 @@ static NEXT_RUN_ID: AtomicU64 = AtomicU64::new(1);
 
 pub struct History {
     path: PathBuf,
+    context: commonware_runtime::tokio::Context,
 }
 
 impl History {
-    pub fn open(path: &Path) -> anyhow::Result<Self> {
+    pub fn open(path: &Path, context: commonware_runtime::tokio::Context) -> anyhow::Result<Self> {
         let history = Self {
             path: path.to_owned(),
+            context,
         };
         let database = Database::open(path)?;
         database.exec(
@@ -48,7 +51,7 @@ impl History {
     }
 
     pub fn begin(&self, request: &RunRequest) -> anyhow::Result<String> {
-        let now = now_ms();
+        let now = self.now_ms();
         let sequence = NEXT_RUN_ID.fetch_add(1, Ordering::Relaxed);
         let id = format!("{now:x}-{sequence:x}");
         let request_json = serde_json::to_string(request)?;
@@ -303,13 +306,16 @@ fn sqlite_error(database: *mut sqlite3) -> String {
         .into_owned()
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .try_into()
-        .unwrap_or(i64::MAX)
+impl History {
+    fn now_ms(&self) -> i64 {
+        self.context
+            .current()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .try_into()
+            .unwrap_or(i64::MAX)
+    }
 }
 
 #[cfg(test)]
@@ -333,7 +339,11 @@ mod tests {
     #[test]
     fn records_completion_and_supports_private_deletion() {
         let directory = tempfile::tempdir().unwrap();
-        let history = History::open(&directory.path().join("history.sqlite3")).unwrap();
+        let history = History::open(
+            &directory.path().join("history.sqlite3"),
+            crate::test_support::context(),
+        )
+        .unwrap();
         let id = history.begin(&request()).unwrap();
         history.append_result(&id, "chunk").unwrap();
         history.complete(&id, "verified").unwrap();
@@ -352,11 +362,11 @@ mod tests {
     fn marks_incomplete_runs_interrupted_on_reopen() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("history.sqlite3");
-        let history = History::open(&path).unwrap();
+        let history = History::open(&path, crate::test_support::context()).unwrap();
         let id = history.begin(&request()).unwrap();
         drop(history);
 
-        let reopened = History::open(&path).unwrap();
+        let reopened = History::open(&path, crate::test_support::context()).unwrap();
         let entry = reopened.list(1).unwrap().pop().unwrap();
         assert_eq!(entry.id, id);
         assert_eq!(entry.status, "interrupted");

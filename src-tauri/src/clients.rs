@@ -45,9 +45,6 @@ fn route(
         match admission.contract.schema() {
             hellas_rpc::FetchSchema::HttpV1 => FetchPresentation::Http,
             hellas_rpc::FetchSchema::StatelessResponsesV1 => FetchPresentation::Responses,
-            hellas_rpc::FetchSchema::ResponsesItemsV1 => {
-                anyhow::bail!("this Fetch schema has no supported Gate presentation")
-            }
         },
     ))
 }
@@ -83,10 +80,7 @@ impl Clients {
                             )?,
                     "imported access belongs to another person or device"
                 );
-                ensure!(
-                    access.expires > UnixMillis::now()?,
-                    "imported access expired"
-                );
+                ensure!(access.expires > local.now(), "imported access expired");
                 let offer = access
                     .offers
                     .iter()
@@ -94,7 +88,7 @@ impl Clients {
                         Ok(
                             hellas_authority::model::grant::records::SignedOffer::decode(
                                 &STANDARD.decode(s)?,
-                                UnixMillis::now()?,
+                                local.now(),
                             )?,
                         )
                     })
@@ -228,7 +222,8 @@ impl Clients {
             .backend(&selected.id)
             .context("configured backend is unavailable")?;
         let mut quoted = active.clone();
-        quoted.quote().await?;
+        // The SDK bounds the quote with the paid client's own timeout.
+        quoted.quote(None).await?;
         ensure!(quoted.fetch_routes().iter().any(|(schema, route)| {
             matches!(route, hellas_rpc::protocol::invocation::fetch::FetchRoutePolicy::SealedRoute { service, method }
                 if *service == selected.service && *method == selected.method)
@@ -280,6 +275,7 @@ mod tests {
         InvocationPolicy {
             admissions: vec![Admission::Fetch {
                 admission: FetchAdmission {
+                    resource: None,
                     contract,
                     route: FetchRoutePolicy::sealed_route("service", "method").unwrap(),
                     limits: FetchLimits {
@@ -301,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn presentation_refuses_unsupported_or_ambiguous_fetch_admissions() {
+    fn presentation_follows_the_schema_and_refuses_ambiguous_admissions() {
         let http = hellas_rpc::FetchContract::http().unwrap();
         let responses = hellas_adaptors::openai::responses::fetch::responses_contract().unwrap();
         for (contract, presentation) in [
@@ -313,18 +309,6 @@ mod tests {
             let (_, _, actual) = route(&selected).unwrap();
             assert_eq!(actual, presentation);
         }
-        let unsupported = policy(
-            hellas_rpc::FetchContract::new(
-                "responses-items-0.0.1",
-                hellas_rpc::FetchSchema::ResponsesItemsV1,
-                "responses-driver-0.0.1",
-                hellas_rpc::FetchEgress::FixedHttps("https://api.example.com/responses".into()),
-            )
-            .unwrap(),
-        );
-        unsupported.validate().unwrap();
-        assert!(route(&unsupported).is_err());
-
         let mut ambiguous = policy(http);
         ambiguous.admissions.push(Admission::evaluator(
             hellas_rpc::protocol::invocation::compute::evaluator("cuda", "sm_80"),

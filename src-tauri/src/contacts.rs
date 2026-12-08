@@ -184,40 +184,6 @@ pub fn accesses(directory: &Path) -> anyhow::Result<Vec<AccessView>> {
 pub fn imported(directory: &Path, id: &str) -> anyhow::Result<Imported> {
     vault::read(&named(directory, "access", id)?)?.context("imported access not found")
 }
-fn allowance_id(subject: PrincipalId, resource: &str) -> GrantId {
-    let hash = hellas_auth::hash_tuple(
-        "hellas.gate.allowance.v1",
-        &[subject.as_bytes(), resource.as_bytes()],
-    );
-    let mut bytes = [0; 16];
-    bytes.copy_from_slice(&hash.as_bytes()[..16]);
-    GrantId(bytes)
-}
-async fn budget(session: &control::Session, mut definition: BudgetDef) -> anyhow::Result<()> {
-    match session
-        .work(WorkControlCommand::InspectBudget {
-            node: definition.node,
-        })
-        .await
-    {
-        Ok(WorkControlReply::Budget {
-            definition: old, ..
-        }) => {
-            ensure!(old.parent == definition.parent, "budget ancestry conflict");
-            definition.revision = old.revision;
-            if old == definition {
-                return Ok(());
-            }
-            definition.revision = old.revision.next().context("budget revision overflow")?;
-        }
-        Err(_) => {}
-        _ => anyhow::bail!("invalid budget reply"),
-    }
-    session
-        .work(WorkControlCommand::ConfigureBudget { definition })
-        .await?;
-    Ok(())
-}
 pub async fn share(
     directory: &Path,
     local: &LocalNode,
@@ -259,122 +225,57 @@ pub async fn share_session(
         contact.devices.contains(&holder),
         "confirm this recipient device before sharing"
     );
-    let WorkControlReply::Catalogue(policies) = session.work(WorkControlCommand::Catalogue).await?
-    else {
-        anyhow::bail!("invalid resource catalogue");
-    };
-    let mut selected = BTreeSet::new();
-    let mut allowances = Vec::new();
-    for requested in &input.allowances {
-        let policy = policies
-            .iter()
-            .find(|p| p.name == requested.resource)
-            .context("selected resource has not been configured")?;
-        ensure!(
-            selected.insert(policy.account),
-            "select one allowance per upstream account"
-        );
-        let account = BudgetNode::Account(policy.account);
-        let hash = hellas_auth::hash_tuple("hellas.gate.pool.v1", &[policy.account.0.as_bytes()]);
-        let mut pool_id = [0; 16];
-        pool_id.copy_from_slice(&hash.as_bytes()[..16]);
-        let pool = PoolId(pool_id);
-        let subject = BudgetNode::Subject {
-            pool,
-            subject: contact.card.principal(),
-        };
-        let concurrent =
-            NonZeroU16::new(requested.max_in_flight).context("max in flight must be positive")?;
-        ensure!(
-            requested.requests_per_day > 0,
-            "requests per day must be positive"
-        );
-        for (node, parent, limits, max) in [
-            (
-                BudgetNode::Pool(pool),
-                account,
-                vec![],
-                NonZeroU16::new(128).context("invalid pool capacity")?,
-            ),
-            (
-                subject,
-                BudgetNode::Pool(pool),
-                vec![Limit::new(
-                    Meter::Requests,
-                    Window::Day,
-                    requested.requests_per_day,
-                )],
-                concurrent,
-            ),
-        ] {
-            budget(
-                session,
-                BudgetDef {
-                    node,
-                    parent: Some(parent),
-                    revision: Revision(1),
-                    limits,
-                    max_in_flight: max,
-                },
-            )
-            .await?;
-        }
-        let id = allowance_id(contact.card.principal(), &requested.resource);
-        let terms = AllowanceTerms {
-            policies: vec![requested.resource.clone()],
-            budget: subject,
-            max_job_millis: NonZeroU64::new(300_000).context("invalid job duration")?,
-            enabled: true,
-            allow_account_backed: true,
-        };
-        let WorkControlReply::Allowances(existing) = session.work(WorkControlCommand::List).await?
-        else {
-            anyhow::bail!("invalid allowance listing");
-        };
-        if let Some(old) = existing.iter().find(|g| g.id == id) {
-            ensure!(
-                old.policies == terms.policies && old.budget == subject,
-                "allowance conflicts with selected upstream"
-            );
-        } else {
-            session
-                .work(WorkControlCommand::Create { id, terms })
-                .await?;
-        }
-        allowances.push(id);
-    }
-    let status = session.status().await?;
-    let now = UnixMillis::now()?;
-    let scope = GrantSpec {
-        authority: local.identity.public.authority,
-        subject: contact.card.principal(),
-        permissions: allowances
-            .iter()
-            .map(|id| {
-                hellas_authority::operations::Operation::named(
-                    hellas_authority::grant_service::WORK_EXECUTE,
-                )?
-                .permission(local.identity.public.authority, Some(*id))
-            })
-            .collect::<Result<_, _>>()?,
-        not_before: now,
-        expires: input.period.expires(now)?,
-        delegation_depth: 0,
-        issuance: None,
-    };
-    let prepared_path = named(directory, "prepared-issues", &id.to_string())?;
-    let issue = session
+    let document = session.view().await?.document;
+    let resources = input
+        .allowances
+        .into_iter()
+        .map(|allowance| resource_grant(&document, allowance))
+        .collect::<anyhow::Result<_>>()?;
+    let generation = session.status().await?.generation;
+    let prepared = session
         .track(
-            format!("Prepare credential for share {id}"),
+            format!("Reconcile budgets, allowances and grant for share {id}"),
             false,
-            PreparedIssue::prepare(
-                &prepared_path,
+            hellas_share::prepare_grant(
+                &session.client,
+                GrantId(session.authorization.as_slice().try_into()?),
+                generation,
+                local.now(),
+                hellas_share::FriendGrant {
+                    id: Some(id),
+                    contact: hellas_sdk::contact::Contact {
+                        card: contact.card,
+                        holder,
+                    },
+                    resources,
+                    allow_any_program: false,
+                    lifetime: std::time::Duration::from_millis(input.period.millis()),
+                    label: Some(input.label.clone()),
+                },
+            ),
+        )
+        .await?;
+    let allowances = prepared
+        .bundle
+        .offers
+        .iter()
+        .map(|offer| offer.offer().grant.id)
+        .collect();
+    let issue = PreparedIssue {
+        id,
+        intent,
+        credential: prepared.credential,
+        generation,
+        label: input.label,
+    };
+    session
+        .track(
+            format!("Save share credential {id}"),
+            false,
+            identity::save_credential(
                 &local.vault,
-                (id, intent),
-                scope,
-                CredentialHolder::Node(holder),
-                status.generation,
-                input.label,
+                &PreparedIssue::key(issue.credential.id()),
+                &prepared.bundle.credential,
             ),
         )
         .await?;
@@ -385,7 +286,7 @@ pub async fn share_session(
         holder,
         allowances,
     };
-    // Publish exact prepared IDs before any authority call; retry is a separate reconcile operation.
+    // Publish the exact verifier before issuing its credential.
     session.track_local(format!("Publish share intent {id}"), || {
         vault::write(&path, &shared)
     })?;
@@ -452,7 +353,7 @@ pub async fn import(
         &local.identity.public.owner,
         &holder,
     )?;
-    ensure!(bundle.expires > UnixMillis::now()?, "access bundle expired");
+    ensure!(bundle.expires > local.now(), "access bundle expired");
     let imported = Imported {
         authority: bundle.authority,
         authorization: bundle.authorization,
@@ -595,11 +496,9 @@ pub async fn quota(local: &LocalNode, id: &str) -> anyhow::Result<QuotaView> {
     };
     Ok(QuotaView {
         revision: definition.revision.0,
-        requests_per_day: definition
-            .limits
-            .iter()
-            .find(|limit| limit.meter == Meter::Requests && limit.window == Window::Day)
-            .map(|limit| limit.amount),
+        requests_per_day: daily(&definition.limits, Meter::Requests),
+        input_tokens_per_day: daily(&definition.limits, Meter::InputTokens),
+        cached_input_tokens_per_day: daily(&definition.limits, Meter::CachedInputTokens),
         max_in_flight: definition.max_in_flight.get(),
     })
 }
@@ -610,9 +509,7 @@ pub async fn set_quota(
     input: QuotaInput,
 ) -> anyhow::Result<()> {
     let id: GrantId = input.allowance.parse()?;
-    ensure!(input.requests_per_day > 0, "quota must be positive");
-    let concurrency =
-        NonZeroU16::new(input.max_in_flight).context("concurrency must be positive")?;
+    let concurrency = concurrency(input.max_in_flight)?;
     let WorkControlReply::Status { allowance, .. } =
         session.work(WorkControlCommand::Inspect { id }).await?
     else {
@@ -626,12 +523,25 @@ pub async fn set_quota(
     else {
         anyhow::bail!("invalid budget status");
     };
-    let current = definition
-        .limits
-        .iter()
-        .find(|l| l.meter == Meter::Requests && l.window == Window::Day)
-        .map(|l| l.amount);
-    if current == Some(input.requests_per_day) && definition.max_in_flight == concurrency {
+    // A metered share keeps all three daily limits; an unmetered one takes no tokens.
+    let metered = daily(&definition.limits, Meter::InputTokens).is_some();
+    let tokens = match (
+        input.input_tokens_per_day,
+        input.cached_input_tokens_per_day,
+    ) {
+        (Some(uncached), Some(cached)) if metered => Some((uncached, cached)),
+        (None, None) if !metered => None,
+        _ if metered => {
+            anyhow::bail!("this share is metered: keep its uncached and cached input-token quotas")
+        }
+        _ => anyhow::bail!("this share reports no token usage, so it takes no input-token quota"),
+    };
+    let limits = daily_limits(input.requests_per_day, tokens)?;
+    if daily(&definition.limits, Meter::Requests) == Some(input.requests_per_day)
+        && daily(&definition.limits, Meter::InputTokens) == input.input_tokens_per_day
+        && daily(&definition.limits, Meter::CachedInputTokens) == input.cached_input_tokens_per_day
+        && definition.max_in_flight == concurrency
+    {
         return Ok(());
     }
     ensure!(
@@ -640,14 +550,14 @@ pub async fn set_quota(
         input.expected_revision,
         definition.revision.0
     );
-    definition
-        .limits
-        .retain(|l| l.meter != Meter::Requests || l.window != Window::Day);
-    definition.limits.push(Limit::new(
-        Meter::Requests,
-        Window::Day,
-        input.requests_per_day,
-    ));
+    definition.limits.retain(|l| {
+        l.window != Window::Day
+            || !matches!(
+                l.meter,
+                Meter::Requests | Meter::InputTokens | Meter::CachedInputTokens
+            )
+    });
+    definition.limits.extend(limits);
     definition.max_in_flight = concurrency;
     definition.revision = definition
         .revision
@@ -657,6 +567,97 @@ pub async fn set_quota(
         .work(WorkControlCommand::ConfigureBudget { definition })
         .await?;
     Ok(())
+}
+
+/// The most jobs at once Gate offers a share. Each job that fails without
+/// verified usage can cost the owner up to one context window, and Hellas
+/// allows at most max(N, 3) such jobs per grant per day. Gate-managed
+/// accounts run at least this many jobs, so a share's limit is never
+/// silently capped by its account.
+pub const MAX_SHARE_IN_FLIGHT: u16 = 16;
+
+fn concurrency(max_in_flight: u16) -> anyhow::Result<NonZeroU16> {
+    ensure!(
+        (1..=MAX_SHARE_IN_FLIGHT).contains(&max_in_flight),
+        "jobs at once must be 1 to {MAX_SHARE_IN_FLIGHT}"
+    );
+    NonZeroU16::new(max_in_flight).context("concurrency must be positive")
+}
+
+/// A metered resource reports usage (Responses, or HTTP with accounting) and
+/// is shared with requests, uncached and cached input tokens per day; any
+/// other with requests only.
+pub(crate) fn resource_grant(
+    document: &hellas_sdk::daemon_config::Document,
+    allowance: AllowanceInput,
+) -> anyhow::Result<hellas_share::ResourceGrant> {
+    let resource = document
+        .resources
+        .iter()
+        .find(|r| r.name == allowance.resource)
+        .with_context(|| format!("resource {} is not configured", allowance.resource))?;
+    let metered = crate::provider_setup::meters_input(&resource.kind);
+    let requests =
+        NonZeroU64::new(allowance.requests_per_day).context("requests per day must be positive")?;
+    let tokens = (
+        allowance.input_tokens_per_day,
+        allowance.cached_input_tokens_per_day,
+    );
+    let (limits, quota) = match (metered, tokens) {
+        (true, (Some(uncached), Some(cached))) => (
+            vec![],
+            Some(hellas_share::MeteredQuota {
+                requests_per_day: requests,
+                input_tokens_per_day: NonZeroU64::new(uncached)
+                    .context("input tokens per day must be positive")?,
+                cached_input_tokens_per_day: NonZeroU64::new(cached)
+                    .context("cached input tokens per day must be positive")?,
+            }),
+        ),
+        (true, _) => anyhow::bail!(
+            "resource {} is metered: share it with requests, uncached input tokens and cached input tokens per day",
+            allowance.resource
+        ),
+        (false, (None, None)) => (daily_limits(requests.get(), None)?, None),
+        (false, _) => anyhow::bail!(
+            "resource {} reports no token usage, so it takes no input-token quotas; leave them blank",
+            allowance.resource
+        ),
+    };
+    Ok(hellas_share::ResourceGrant {
+        limits,
+        quota,
+        name: Some(allowance.resource),
+        max_in_flight: concurrency(allowance.max_in_flight)?,
+        // Pause and resume rewrite the allowance with this same ceiling.
+        max_job: Some(std::time::Duration::from_secs(300)),
+    })
+}
+
+/// The daily limits a quota edit sets: requests, and for a metered share
+/// uncached and cached input tokens, charged after each request from the
+/// reported usage.
+fn daily_limits(requests: u64, input_tokens: Option<(u64, u64)>) -> anyhow::Result<Vec<Limit>> {
+    ensure!(requests > 0, "requests per day must be positive");
+    ensure!(
+        input_tokens.is_none_or(|(uncached, cached)| uncached > 0 && cached > 0),
+        "input tokens per day must be positive"
+    );
+    Ok(std::iter::once((Meter::Requests, requests))
+        .chain(input_tokens.into_iter().flat_map(|(uncached, cached)| {
+            [
+                (Meter::InputTokens, uncached),
+                (Meter::CachedInputTokens, cached),
+            ]
+        }))
+        .map(|(meter, amount)| Limit::new(meter, Window::Day, amount))
+        .collect())
+}
+fn daily(limits: &[Limit], meter: Meter) -> Option<u64> {
+    limits
+        .iter()
+        .find(|limit| limit.meter == meter && limit.window == Window::Day)
+        .map(|limit| limit.amount)
 }
 
 #[cfg(test)]
@@ -672,6 +673,100 @@ mod tests {
     }
     use super::*;
     use crate::{state::AppState, vault::Vault};
+
+    #[test]
+    fn a_metered_share_needs_three_daily_quotas_and_at_most_sixteen_jobs_at_once() {
+        let mut document = hellas_sdk::daemon_config::Document::default();
+        for change in [
+            ProviderChange::Codex {
+                service: "codex".into(),
+                method: "responses".into(),
+            },
+            ProviderChange::Endpoint {
+                service: "web".into(),
+                method: "get".into(),
+                hosts: vec!["example.org".into()],
+                plain_http_hosts: vec![],
+                allow_private_addresses: false,
+                keys: vec![],
+            },
+        ] {
+            crate::provider_setup::change(&mut document, change).unwrap();
+        }
+        crate::provider_setup::resources(
+            &mut document,
+            vec![
+                ResourceInput {
+                    name: "chat".into(),
+                    service: "codex".into(),
+                    method: "responses".into(),
+                    resource: ResourceKind::OpenAi {
+                        model: "m".into(),
+                        max_output_tokens: 64,
+                        limits: Default::default(),
+                        allow_fee_bearing_tools: false,
+                    },
+                },
+                ResourceInput {
+                    name: "page".into(),
+                    service: "web".into(),
+                    method: "get".into(),
+                    resource: ResourceKind::Http {
+                        origin: "https://example.org".into(),
+                        paths: vec!["/".into()],
+                        methods: vec!["GET".into()],
+                        account_backed: false,
+                        max_response_bytes: 4096,
+                        tls_roots: vec![],
+                    },
+                },
+            ],
+        )
+        .unwrap();
+        let allowance =
+            |resource: &str, tokens: Option<(u64, u64)>, max_in_flight| AllowanceInput {
+                resource: resource.into(),
+                requests_per_day: 100,
+                input_tokens_per_day: tokens.map(|(uncached, _)| uncached),
+                cached_input_tokens_per_day: tokens.map(|(_, cached)| cached),
+                max_in_flight,
+            };
+        let chat = resource_grant(&document, allowance("chat", Some((1_000, 10_000)), 9)).unwrap();
+        assert_eq!(
+            chat.quota,
+            Some(hellas_share::MeteredQuota {
+                requests_per_day: 100.try_into().unwrap(),
+                input_tokens_per_day: 1_000.try_into().unwrap(),
+                cached_input_tokens_per_day: 10_000.try_into().unwrap(),
+            })
+        );
+        assert_eq!(chat.max_in_flight.get(), 9);
+        // The account runs as many jobs as the largest share, so none is capped by it.
+        assert_eq!(document.backends["codex/responses"].max_in_flight.get(), 16);
+        assert!(chat.limits.is_empty());
+        let mut uncached_only = allowance("chat", Some((1_000, 10_000)), 1);
+        uncached_only.cached_input_tokens_per_day = None;
+        for missing in [allowance("chat", None, 1), uncached_only] {
+            assert_eq!(
+                resource_grant(&document, missing)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                "resource chat is metered: share it with requests, uncached input tokens and cached input tokens per day"
+            );
+        }
+        assert_eq!(
+            resource_grant(&document, allowance("chat", Some((1_000, 10_000)), 17))
+                .err()
+                .unwrap()
+                .to_string(),
+            "jobs at once must be 1 to 16"
+        );
+        let page = resource_grant(&document, allowance("page", None, 1)).unwrap();
+        assert_eq!(page.quota, None);
+        assert_eq!(page.limits, [Limit::new(Meter::Requests, Window::Day, 100)]);
+        assert!(resource_grant(&document, allowance("page", Some((10, 10)), 1)).is_err());
+    }
     use hellas_authority::node::SessionKey;
     #[tokio::test(flavor = "multi_thread")]
     async fn per_upstream_bundles_use_exact_prepared_ids_and_refuse_wrong_person_holder_and_revocation()
@@ -698,6 +793,7 @@ mod tests {
                         service: name.into(),
                         method: "fetch".into(),
                         hosts: vec!["example.com".into()],
+                        plain_http_hosts: vec![],
                         allow_private_addresses: false,
                         keys: vec![],
                     },
@@ -714,7 +810,7 @@ mod tests {
                         name: name.into(),
                         service: name.into(),
                         method: "fetch".into(),
-                        resource: ResourceKind::Https {
+                        resource: ResourceKind::Http {
                             tls_roots: vec![],
                             origin: "https://example.com".into(),
                             paths: vec!["/".into()],
@@ -746,6 +842,8 @@ mod tests {
             allowances: vec![AllowanceInput {
                 resource: "a".into(),
                 requests_per_day: 2,
+                input_tokens_per_day: None,
+                cached_input_tokens_per_day: None,
                 max_in_flight: 1,
             }],
             period: crate::period::Period::Week,

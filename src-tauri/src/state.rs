@@ -12,6 +12,8 @@ use std::{
 use tokio::sync::Mutex;
 
 pub struct AppState {
+    /// Gate's one clock and timer source, from the commonware runtime.
+    context: commonware_runtime::tokio::Context,
     pub history: History,
     pub directory: PathBuf,
     pub vault: Vault,
@@ -28,21 +30,33 @@ pub struct AppState {
     pub cancellations: Mutex<std::collections::BTreeMap<String, tokio::sync::watch::Sender<bool>>>,
 }
 impl AppState {
+    fn now(&self) -> hellas_auth::authority::UnixMillis {
+        crate::control::now(&self.context)
+    }
     /// Construct state without prompting: Tauri setup runs on the UI thread.
-    pub fn open(directory: &Path) -> anyhow::Result<Self> {
-        Self::prepare(directory, Vault::native(directory)?)
+    pub fn open(
+        directory: &Path,
+        context: commonware_runtime::tokio::Context,
+    ) -> anyhow::Result<Self> {
+        Self::prepare(directory, Vault::native(directory)?, context)
     }
     #[cfg(test)]
     pub(crate) async fn with_vault(directory: &Path, vault: Vault) -> anyhow::Result<Self> {
-        let state = Self::prepare(directory, vault)?;
+        let state = Self::prepare(directory, vault, crate::test_support::context())?;
         state.open_existing().await?;
         Ok(state)
     }
-    pub(crate) fn prepare(directory: &Path, vault: Vault) -> anyhow::Result<Self> {
+    pub(crate) fn prepare(
+        directory: &Path,
+        vault: Vault,
+        context: commonware_runtime::tokio::Context,
+    ) -> anyhow::Result<Self> {
+        use commonware_runtime::Supervisor as _;
         hellas_private::create_dir_all_durable(directory)?;
         hellas_private::restrict_directory(directory)?;
         let state = Self {
-            history: History::open(&directory.join("history.sqlite3"))?,
+            history: History::open(&directory.join("history.sqlite3"), context.child("history"))?,
+            context,
             directory: directory.to_owned(),
             vault,
             local: Mutex::new(None),
@@ -90,7 +104,7 @@ impl AppState {
     }
     pub(crate) async fn mount(&self, identity: Identity) -> anyhow::Result<()> {
         let (local, control) =
-            LocalNode::open(&self.directory, identity, self.vault.clone()).await?;
+            LocalNode::open(&self.directory, identity, self.vault.clone(), &self.context).await?;
         *self.control.lock().await = Some(control);
         *self.local.lock().await = Some(local);
         Ok(())
@@ -108,7 +122,7 @@ impl AppState {
             self.local.lock().await.is_none(),
             "identity already initialized"
         );
-        let identity = Identity::create(&self.directory, &self.vault, name).await?;
+        let identity = Identity::create(&self.directory, &self.vault, name, self.now()).await?;
         self.mount(identity).await?;
         self.status().await
     }
@@ -125,7 +139,8 @@ impl AppState {
             self.local.lock().await.is_none(),
             "identity already initialized"
         );
-        let identity = Identity::create_native(&self.directory, &self.vault, name).await?;
+        let identity =
+            Identity::create_native(&self.directory, &self.vault, name, self.now()).await?;
         self.mount(identity).await?;
         self.status().await
     }
@@ -318,6 +333,51 @@ impl AppState {
             .await?;
         self.status().await
     }
+    pub async fn begin_codex_login(
+        &self,
+        service: String,
+        method: String,
+    ) -> anyhow::Result<String> {
+        let _lock = self.operation.lock().await;
+        let local = self.local().await?;
+        local
+            .codex
+            .begin(hellas_sdk::FetchRoute::new(service, method))
+            .await
+    }
+    /// Returns false while the owner has not yet approved the code. Once they
+    /// have, the route is configured as a Codex upstream.
+    pub async fn finish_codex_login(
+        &self,
+        expected: u64,
+        service: String,
+        method: String,
+        code: &str,
+    ) -> anyhow::Result<bool> {
+        let _lock = self.operation.lock().await;
+        let local = self.local().await?;
+        let route = hellas_sdk::FetchRoute::new(&service, &method);
+        if !local.codex.finish(&route, code).await? {
+            return Ok(false);
+        }
+        crate::provider_setup::configure(
+            &local.session(true).await?,
+            expected,
+            ProviderChange::Codex { service, method },
+        )
+        .await?;
+        Ok(true)
+    }
+    pub async fn forget_codex_login(&self, service: String, method: String) -> anyhow::Result<()> {
+        let _lock = self.operation.lock().await;
+        let local = self.local().await?;
+        // Clearing a saved vendor account is an owner action.
+        local.session(true).await?;
+        local
+            .codex
+            .forget(&hellas_sdk::FetchRoute::new(service, method))
+            .await
+    }
     pub async fn configure_provider(
         &self,
         expected: u64,
@@ -477,7 +537,7 @@ impl AppState {
             self.local.lock().await.is_none(),
             "stop this node before offline owner recovery"
         );
-        let identity = Identity::recover(&self.directory, &self.vault).await?;
+        let identity = Identity::recover(&self.directory, &self.vault, self.now()).await?;
         self.mount(identity).await?;
         self.journal_failure.store(false, Ordering::SeqCst);
         *self.failure.lock().await = None;

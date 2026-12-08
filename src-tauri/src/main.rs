@@ -6,6 +6,7 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+use commonware_runtime::{Runner as _, Supervisor as _};
 use hellas_gate::commands;
 use hellas_gate::state::AppState;
 use tauri::menu::{Menu, MenuItem};
@@ -19,9 +20,25 @@ fn main() {
                 .unwrap_or_else(|_| "hellas_gate=info".into()),
         )
         .init();
+    let workers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    // Hellas runs on the commonware runtime and takes its clock and timers
+    // from a context of it. The root future runs on this (main) thread, which
+    // the UI event loop needs; every other task runs on the runtime's workers.
+    commonware_runtime::tokio::Runner::new(
+        commonware_runtime::tokio::Config::new().with_worker_threads(workers),
+    )
+    .start(|context| async move {
+        // Tauri's commands and tasks run on the same runtime, so the context
+        // serves them too.
+        tauri::async_runtime::set(tokio::runtime::Handle::current());
+        run(context);
+    });
+}
 
+/// Build and run the UI; returns only when the process exits.
+fn run(context: commonware_runtime::tokio::Context) {
     let result = tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
             let data_dir = match std::env::var_os("HELLAS_GATE_DATA_DIR") {
                 Some(path) => {
                     let path = std::path::PathBuf::from(path);
@@ -33,7 +50,7 @@ fn main() {
                 None => app.path().app_data_dir()?,
             };
             create_private_directory(&data_dir)?;
-            let state = Arc::new(AppState::open(&data_dir)?);
+            let state = Arc::new(AppState::open(&data_dir, context.child("gate"))?);
             app.manage(state.clone());
 
             #[cfg(target_os = "macos")]
@@ -61,6 +78,9 @@ fn main() {
             commands::bind_provider,
             commands::provider_view,
             commands::configure_provider,
+            commands::begin_codex_login,
+            commands::finish_codex_login,
+            commands::forget_codex_login,
             commands::configure_resource,
             commands::set_provider,
             commands::set_gateway,

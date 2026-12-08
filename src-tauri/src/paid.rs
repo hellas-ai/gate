@@ -1,61 +1,29 @@
 //! Standing paid terms and requester settings use the SDK's authority and funding owner.
 use crate::{dto::*, vault};
 use anyhow::{Context, ensure};
+use hellas_authority::model::http_usage::AccountingProfile;
 use hellas_channel::model::{
     paid_policy::{OfferPolicy, OfferTiming, PaidPolicy},
     work::PaidChannelPolicy,
 };
-use hellas_rpc::protocol::invocation::{
-    Admission, InvocationPolicy, Limits,
-    fetch::{FetchAdmission, FetchLimits, FetchRoutePolicy},
-};
+use hellas_rpc::protocol::invocation::{fetch::FetchRoutePolicy, responses::ResponsesSettings};
 use hellas_sdk::{
+    daemon_config::Document,
     kernel::{Penalty, PenaltyRoute, Side, SideTerms},
     work_config::WorkConfig,
 };
 use std::{path::Path, time::Duration};
 
-pub fn contract(presentation: FetchPresentation) -> anyhow::Result<hellas_rpc::FetchContract> {
-    Ok(match presentation {
-        FetchPresentation::Responses => {
-            hellas_adaptors::openai::responses::fetch::responses_contract()?
-        }
-        FetchPresentation::Http => hellas_rpc::FetchContract::http()?,
-    })
-}
-
-pub fn standing_policy(input: &PaidPolicyInput) -> anyhow::Result<PaidPolicy> {
+fn terms(input: &PaidPolicyInput) -> anyhow::Result<hellas_share::PaidTerms> {
     let capacity = input
         .fixed_price
         .checked_mul(input.jobs_per_channel)
         .context("paid channel capacity overflow")?;
-    let limits = &input.limits;
-    let policy = PaidPolicy {
+    Ok(hellas_share::PaidTerms {
         channel_policy: PaidChannelPolicy::one_way(
             input.compute_credit_limit,
             input.delivery_credit_limit,
         ),
-        invocation_policy: InvocationPolicy {
-            admissions: vec![Admission::Fetch {
-                admission: FetchAdmission {
-                    contract: contract(input.presentation)?,
-                    route: FetchRoutePolicy::sealed_route(&input.service, &input.method)?,
-                    limits: FetchLimits {
-                        max_request_body_bytes: limits.max_request_body_bytes,
-                        max_output_events: limits.max_output_events,
-                        max_spool_bytes: limits.max_spool_bytes,
-                        max_encoded_result_frame: limits.max_encoded_result_frame,
-                        max_encoded_prepared_input: limits.max_encoded_prepared_input,
-                    },
-                },
-            }],
-            limits: Limits {
-                max_upload_bytes: u64::from(limits.max_encoded_prepared_input),
-                max_output_bytes: limits.max_output_bytes,
-                max_steps: 1,
-                execution_timeout_ms: limits.execution_timeout_ms,
-            },
-        },
         fixed_price: input.fixed_price,
         timing: OfferTiming {
             admission: input.admission_blocks,
@@ -101,6 +69,58 @@ pub fn standing_policy(input: &PaidPolicyInput) -> anyhow::Result<PaidPolicy> {
             },
             redelegate_payout: input.redelegate_payout,
         },
+    })
+}
+
+/// A paid offer is bound to one configured resource and carries exactly the
+/// terms its grant policy signs, so a buyer is held to the same model and cap,
+/// or origin, paths and TLS terms, as a friend with a share.
+pub fn standing_policy(input: &PaidPolicyInput, document: &Document) -> anyhow::Result<PaidPolicy> {
+    let terms = terms(input)?;
+    let resource = document
+        .resources
+        .iter()
+        .find(|r| r.name == input.resource)
+        .context("select a configured resource to sell")?;
+    let backend = document
+        .backends
+        .get(&resource.backend)
+        .context("shared resource backend is missing")?;
+    let resource = resource
+        .fetch_policy(backend)
+        .map_err(anyhow::Error::from_boxed)?;
+    // Paid jobs are not metered against an input-token budget, so Hellas
+    // sells only a Responses resource that restricts the request settings.
+    ensure!(
+        resource
+            .responses
+            .as_ref()
+            .is_none_or(|r| !matches!(r.settings, ResponsesSettings::Unrestricted(_))),
+        "resource {} admits any Responses request settings, so it cannot be sold: paid jobs are not metered against an input-token budget",
+        input.resource
+    );
+    if let Some(http) = &resource.http {
+        // A buyer's model and output are checked only for grants.
+        ensure!(
+            http.accounting == AccountingProfile::None && http.model_policy.is_none(),
+            "resource {} meters usage or allows only listed models, which only a share checks, so it cannot be sold",
+            input.resource
+        );
+        // Response bodies stream as base64: three bytes take four.
+        let deliverable = resource.invocation_policy.limits.max_output_bytes / 4 * 3;
+        ensure!(
+            u64::from(http.max_response_bytes) <= deliverable,
+            "resource {}: maximum response bytes ({}) exceed the {deliverable} a paid job can deliver, so it cannot be sold",
+            input.resource,
+            http.max_response_bytes
+        );
+    }
+    let policy = PaidPolicy {
+        channel_policy: terms.channel_policy,
+        invocation_policy: resource.paid_invocation_policy(),
+        fixed_price: terms.fixed_price,
+        timing: terms.timing,
+        offers: terms.offers,
     };
     policy.check()?;
     Ok(policy)
@@ -246,10 +266,10 @@ pub(crate) fn save_provider(
     save_pool(directory, pool)
 }
 
-pub fn validate_serve(input: &PaidServeInput) -> anyhow::Result<()> {
-    standing_policy(&input.policy)?;
+pub fn validate_serve(input: &PaidServeInput, document: &Document) -> anyhow::Result<PaidPolicy> {
+    let policy = standing_policy(&input.policy, document)?;
     WorkConfig::validate_profile(&profile(&input.policy.chain)?)?;
-    Ok(())
+    Ok(policy)
 }
 
 /// Standing terms are owner-authorized Work policy; listener configuration stays in Configure.
@@ -261,9 +281,10 @@ pub async fn configure_serve(
     use hellas_auth::authority::Revision;
     use hellas_authority::model::grant::admin::WorkControlCommand;
     use hellas_sdk::daemon_config::Listener;
-    validate_serve(&input)?;
+    let snapshot = session.view().await?;
+    let policy = validate_serve(&input, &snapshot.document)?;
     session
-        .edit(None, |document| {
+        .edit(Some(snapshot.revision.0), |document| {
             let Listener::Iroh { chain, .. } = document
                 .listeners
                 .get_mut("work")
@@ -278,15 +299,17 @@ pub async fn configure_serve(
             Ok(())
         })
         .await?;
-    let policy = standing_policy(&input.policy)?;
     let current = local.coordinator.paid_policy().await?;
-    if current.as_ref().is_none_or(|p| p.policy != policy) {
-        session
-            .work(WorkControlCommand::SetPaidPolicy {
-                expected_revision: current.map_or(Revision(0), |p| p.revision),
-                policy: Box::new(policy),
-            })
-            .await?;
+    if current.as_ref().is_some_and(|p| p.policy == policy) {
+        return Ok(());
     }
+    let expected_revision = current.map_or(Revision(0), |p| p.revision);
+    // The node refuses a policy that differs from its catalogue resource's terms.
+    session
+        .work(WorkControlCommand::SetPaidPolicy {
+            expected_revision,
+            policy: Box::new(policy),
+        })
+        .await?;
     Ok(())
 }

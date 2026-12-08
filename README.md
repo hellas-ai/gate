@@ -73,14 +73,50 @@ History and browser state never store access or upstream secrets.
 ## Serve, contacts and Run
 
 Bind the provider with owner approval, add exact upstream hosts and key scopes,
-and configure OpenAI Responses or HTTPS resources. OpenAI keys are restricted to
-its public Responses endpoint. HTTPS private addresses and private TLS roots
-require explicit settings. Compatible resources can share a route; coupled
+and configure OpenAI Responses or HTTP(S) resources. OpenAI keys are restricted to
+its public Responses endpoint. Private addresses and private TLS roots
+require explicit settings. Plain HTTP, without TLS, is off unless the owner
+lists the host among the endpoint's plain HTTP hosts; only then can a resource
+use an `http://host:port` origin. Compatible resources can share a route; coupled
 changes use one atomic Configure. Watch is the provider editor’s source of truth.
-Mark HTTPS resources that use a provider account; the daemon checks this against
+Mark HTTP(S) resources that use a provider account; the daemon checks this against
 the backend's credential scopes.
+In Serve, edit a Responses resource to set its allowed model, output-token cap,
+maximum request body size and maximum streamed event count. The output-token
+cap may be at most 31/32 of the streamed event count, leaving events for tool
+calls and the end of the answer. Built-in tools that can incur separate
+charges, including web search, image generation, and hosted code execution,
+require **Allow fee-bearing built-in tools**. A new resource starts from Hellas's
+default limits, sized for coding agents (8 MiB requests, 32,768 streamed
+events, a 31,744-token output cap). A recipient's gateway asks for the cap
+when a request names none. Contacts shows these bounds when you choose
+resources for a friend. Each share sets requests per day; a metered resource
+(Responses, or HTTP with accounting) also needs uncached and cached input
+tokens per day (cached input is prompt-cache hits, most of a coding agent's
+input). A share runs 1 to 16 jobs at once (default 8). An unverified job can
+use up to one context window of the account's vendor usage. The daily limit
+for unverified jobs is the share's concurrency or three, whichever is higher.
+Gate gives each account at least 16 jobs at once so a share's limit is never
+capped by its account.
 Invalid settings leave the previous configuration serving. One daemon serves
 authorized and paid work.
+
+To share a ChatGPT subscription, open **Serve → ChatGPT / Codex subscription**.
+Choose a service and method and start device sign-in. Enter the displayed code at
+`https://auth.openai.com/codex/device` in your browser, then return to Gate and
+finish sign-in. Add a Responses resource on that route. Requests go to
+`https://chatgpt.com/backend-api/codex/responses` with the resource's signed
+model and output-token cap; Hellas checks both on every signed request and
+meters the output tokens the vendor reports. Request settings the endpoint does
+not take fail the job. Gate keeps the account and its rotating tokens in the
+native vault. **Forget saved account** clears that route's tokens. A desired
+upstream selects the saved sign-in with `"subscription": "codex"` and empty hosts
+and keys.
+
+Existing subscription routes keep their saved execution contract. To enable
+namespaced tool calls for an existing route, finish device sign-in again on
+the same service and method. Issue a new share for the recipient and give them
+the new access bundle so their offer carries the updated contract.
 
 Import a signed ContactCard, compare its fingerprint independently and explicitly
 confirm the recipient's device node key. Shares select per-upstream allowances
@@ -110,9 +146,13 @@ the native Run pool or daemon listener configuration. The SDK validates the gene
 keeps each chain’s state in its own directory.
 
 Start Serve with a configured Fetch resource, then approve one standing paid
-policy with the owner passkey. Set the price, jobs per channel, deposits,
-penalties, block windows and per-job limits. The client pays and the provider
-does the work on a single edge. Each side's penalties pay the counterparty.
+policy for it with the owner passkey. The offer carries exactly that resource's
+terms and execution limits. A Responses resource that admits any request
+settings (as Gate's do) cannot be sold, nor can a metered HTTP resource or one
+whose response cap exceeds three quarters of a paid job's output bound. Set the
+price, jobs per channel, deposits, penalties and block windows. The client pays
+and the provider does the work on a single edge. Each side's penalties pay the
+counterparty.
 A provider posting a deposit needs an owner-delegated coin of the exact amount
 with a deposit scope covering the amount, award, job price and lock height.
 The authority retains the policy and generates its salt. Stopping Serve stops

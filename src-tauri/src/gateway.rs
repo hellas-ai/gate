@@ -19,29 +19,40 @@ pub(crate) async fn validate(
             )
             .into());
         }
-        http_route(route).validate()?;
+        http_route(route)?.validate()?;
     }
     Ok(selected)
 }
-fn http_route(route: &HttpRouteInput) -> hellas_gateway::HttpRoute {
-    hellas_gateway::HttpRoute {
-        path: route.path.clone(),
-        method: route.method.clone(),
-        url: route.url.clone(),
-        tls: Some(hellas_rpc::http_fetch::HttpTls {
+fn http_route(route: &HttpRouteInput) -> anyhow::Result<hellas_gateway::HttpRoute> {
+    let url =
+        reqwest::Url::parse(&route.url).context("enter an http:// or https:// upstream URL")?;
+    let tls = if url.scheme() == "http" {
+        ensure!(
+            route.tls_roots.is_empty(),
+            "trust roots apply only to an https:// upstream URL"
+        );
+        None
+    } else {
+        Some(hellas_rpc::HttpTls {
             roots: if route.tls_roots.is_empty() {
-                hellas_rpc::http_fetch::HttpTrustRoots::WebPki
+                hellas_rpc::HttpTrustRoots::WebPki
             } else {
-                hellas_rpc::http_fetch::HttpTrustRoots::Certificates {
+                hellas_rpc::HttpTrustRoots::Certificates {
                     der_base64: route.tls_roots.clone(),
                 }
             },
             spki_sha256: vec![],
-        }),
+        })
+    };
+    Ok(hellas_gateway::HttpRoute {
+        path: route.path.clone(),
+        method: route.method.clone(),
+        url: route.url.clone(),
+        tls,
         headers: vec![],
         max_response_bytes: route.max_response_bytes,
         models: None,
-    }
+    })
 }
 fn validate_presentation(http: bool, presentation: FetchPresentation) -> anyhow::Result<()> {
     if http {
@@ -101,7 +112,7 @@ pub async fn issue_session(
             key
         }
         None => {
-            let now = UnixMillis::now()?;
+            let now = local.now();
             let scope = GrantSpec {
                 authority: local.identity.public.authority,
                 subject: local.identity.public.owner,
@@ -236,7 +247,11 @@ async fn snapshot(session: &crate::control::Session) -> anyhow::Result<KeySnapsh
         grants,
     })
 }
-fn key_view(key: &NamedKey, snapshot: &KeySnapshot) -> anyhow::Result<GatewayKeyView> {
+fn key_view(
+    key: &NamedKey,
+    snapshot: &KeySnapshot,
+    now: UnixMillis,
+) -> anyhow::Result<GatewayKeyView> {
     let credential = snapshot.credentials.get(&key.issue.credential.id());
     if let Some(record) = credential {
         ensure!(
@@ -261,7 +276,7 @@ fn key_view(key: &NamedKey, snapshot: &KeySnapshot) -> anyhow::Result<GatewayKey
         }
     } else if credential.is_some_and(|record| record.revoked) {
         GatewayKeyState::Revoked
-    } else if key.issue.credential.scope().expires <= UnixMillis::now()? {
+    } else if key.issue.credential.scope().expires <= now {
         GatewayKeyState::Expired
     } else if credential.is_none() {
         GatewayKeyState::Pending
@@ -287,7 +302,7 @@ pub async fn list(local: &LocalNode) -> anyhow::Result<Vec<GatewayKeyView>> {
         ensure!(keys.len() < 512, "gateway key listing exceeds bounds");
         let key =
             vault::read::<NamedKey>(&entry?.path())?.context("gateway key metadata absent")?;
-        keys.push(key_view(&key, &snapshot)?);
+        keys.push(key_view(&key, &snapshot, local.now())?);
     }
     keys.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(keys)
@@ -306,7 +321,7 @@ pub async fn reconcile(local: &LocalNode, id: &str) -> anyhow::Result<(GatewayKe
     );
     let secret = key.issue.secret(&local.vault).await?;
     key.issue.reconcile_session(&session, &local.vault).await?;
-    let view = key_view(&key, &snapshot(&session).await?)?;
+    let view = key_view(&key, &snapshot(&session).await?, local.now())?;
     Ok((
         view,
         format!("{}{}", secret.id(), hex::encode(secret.expose_secret())),
@@ -415,7 +430,7 @@ pub async fn configure(
                         let target = hellas_gateway::HttpTarget {
                             service: service.clone(),
                             method: method.clone(),
-                            route: http_route(&route),
+                            route: http_route(&route)?,
                         };
                         document.routes.push(hellas_gateway::Route {
                             backends: vec![id.clone()],
@@ -451,4 +466,39 @@ pub async fn configure(
         })
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gateway_routes_set_tls_according_to_the_upstream_scheme() {
+        let mut input = HttpRouteInput {
+            path: "/proxy".into(),
+            method: "GET".into(),
+            url: "http://127.0.0.1:11500/v1/models".into(),
+            max_response_bytes: 4096,
+            tls_roots: vec![],
+        };
+        assert!(
+            http_route(&input)
+                .unwrap()
+                .validate()
+                .unwrap()
+                .tls
+                .is_none()
+        );
+        input.tls_roots.push("example".into());
+        assert!(http_route(&input).is_err());
+        input.url = "https://example.org/".into();
+        input.tls_roots.clear();
+        assert!(matches!(
+            http_route(&input).unwrap().validate().unwrap().tls,
+            Some(hellas_rpc::HttpTls {
+                roots: hellas_rpc::HttpTrustRoots::WebPki,
+                ..
+            })
+        ));
+    }
 }
