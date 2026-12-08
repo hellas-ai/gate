@@ -92,13 +92,13 @@ as evidence of user verification or private execution.
 
 For a provisioned runtime check, launch the signed application, inspect the
 reported capability and bind the Apple provider through the authenticated local
-control session. Compare the independently obtained app-ID/CDHash and provider
-genesis pins on a second installation, perform verified work, restart, and verify
-that the persisted enrollment and replay counters are reused. A wrong app-ID,
-CDHash, environment, provider genesis or replayed assertion must refuse without
-software fallback. Keep the signed application's logs and exact provisioning
-metadata with the acceptance evidence; no external API request is implied by
-binding alone.
+control session. On a second installation, select the provider address and
+require Apple App Attest. Perform verified work, restart, and verify that the
+persisted enrollment and replay counters are reused. Check that a different
+app ID, environment, provider enrollment or replayed assertion is refused.
+To test a specific build, use the Hellas CLI with `--require-apple-cdhash`.
+Keep the signed application's logs and exact provisioning metadata with the
+acceptance evidence.
 
 ## Debugging the setup flow
 
@@ -146,4 +146,4 @@ HELLAS_GATE_TEST_CDHASH="$cdhash" \
   provisioned_apple_root_verifies_live_assertions_after_reload --ignored --nocapture
 ```
 
-The requester’s trust policy must pin the shipping executable, never this test hash.
+When pinning a release with `--require-apple-cdhash`, use the shipping executable’s hash.

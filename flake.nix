@@ -2,19 +2,15 @@
   description = "Hellas Gate local desktop development shell";
 
   inputs = {
-    hellas = {
-      url = "github:hellas-ai/hellas/737b810f4f85b315875b25d0dde08116a6d3f076";
-      flake = false;
-    };
-    # Nix pins and flake helpers come from Hellas, separately from the SDK
-    # revision above, so build tooling can be updated on its own:
+    # Nix pins and flake helpers come from Hellas. Gate's Hellas crates are
+    # pinned only in src-tauri/Cargo.toml, so build tooling updates on its own:
     #   nix flake update hellas-build
     hellas-build.url = "github:hellas-ai/hellas";
     nixpkgs.follows = "hellas-build/nixpkgs";
     rust-overlay.follows = "hellas-build/rust-overlay";
   };
 
-  outputs = { nixpkgs, rust-overlay, hellas, hellas-build, ... }:
+  outputs = { nixpkgs, rust-overlay, hellas-build, ... }:
     let
       perSystem = hellas-build.lib.forAllSystems (system:
       let
@@ -27,7 +23,6 @@
       {
         formatter = pkgs.nixpkgs-fmt;
         devShells = { default = pkgs.mkShell {
-          GATE_HELLAS_REV = hellas.rev;
           nativeBuildInputs = with pkgs; [
             cargo-tauri
             clang
