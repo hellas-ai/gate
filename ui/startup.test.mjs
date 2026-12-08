@@ -78,6 +78,7 @@ test("Gateway renders issued and pending keys with recovery actions", async () =
           identity: { initialized: true }, provider: { state: "stopped" }, gateway: { state: "stopped" },
         };
         if (command === "list_access") return [];
+        if (command === "paid_acceptance_defaults") return { maxPaymentBlocks: 10000, maxCloseWindow: 10000, maxHorizonBlocks: 100000, maxFunding: null, maxDeposit: 0, maxMissPenalty: 0, minFilingBlocks: 0, minResponseWaitMs: 7500, minProviderViolationPenalty: 0, allowUncoveredDeposit: false };
         if (command === "list_gateway_keys") return [
           { id: "ab".repeat(16), label: "Issued tool", expires: 2000000000000, state: "active" },
           { id: "cd".repeat(16), label: "Pending tool", expires: 2000000000000, state: "pending" },
@@ -116,9 +117,10 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
     network: "fixture", genesisDigest: "11".repeat(32), thresholdIdentity: "22".repeat(48),
     validators: "ws://localhost:1", service: "web", method: "get", presentation: "http",
     fixedPrice: "10", pollMs: "50", maxObservationAgeMs: "30000", jobsPerChannel: "10",
-    omissionBond: "101", maxStakePerClient: "1000", maxOpenOffers: "4", bondLifetimeBlocks: "2000",
+    providerDeposit: "1000", providerUnderstatementPenalty: "2", providerViolationPenalty: "10", providerMissedTurnPenalty: "4",
+    clientDeposit: "0", clientUnderstatementPenalty: "0", clientMissedTurnPenalty: "0", maxOpenOffers: "4", channelLifetimeBlocks: "2000",
     redelegatePayout: "on", computeCreditLimit: "40", deliveryCreditLimit: "40",
-    dispatchBlocks: "4", deliveryBlocks: "2", oracleBlocks: "6", minOmitResponseBlocks: "16",
+    admissionBlocks: "8", dispatchBlocks: "4", deliveryBlocks: "2", graceBlocks: "6", minResponseWaitMs: "7500",
     maxRequestBodyBytes: "65536", maxOutputEvents: "4096", maxOutputBytes: "4194304",
     maxSpoolBytes: "8388608", maxEncodedResultFrame: "4194304", maxEncodedPreparedInput: "131072",
     executionTimeoutMs: "300000",
@@ -143,7 +145,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
       async invoke(command, args) {
         if (command === "frontend_debug") return;
         if (command === "get_status") return { identity: { initialized: true },
-          provider: { state: "running" }, gateway: { state: "stopped" }, minOmitResponseBlocks: 16 };
+          provider: { state: "running" }, gateway: { state: "stopped" } };
         if (command === "provider_view") return { revision: 7, resources: [], upstreams: [] };
         if (command === "configure_paid_serve") { changes.push(args); return {}; }
         throw new Error(`unexpected command ${command}`);
@@ -156,7 +158,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   await flush();
   listeners.get("click")({ target: { closest() { return { dataset: { view: "serve" } }; } } });
   await flush();
-  assert.match(nodes.get("#content").innerHTML, /Maximum provider stake per client/);
+  assert.match(nodes.get("#content").innerHTML, /Provider collateral/);
   assert.doesNotMatch(nodes.get("#content").innerHTML, /id="provision"|name="routeBond"|name="stakeCoins"/);
   const submit = () => listeners.get("submit")({ target: { id: "paid-serve" }, preventDefault() {} });
   submit(); await flush();
@@ -166,7 +168,7 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   dialogs[0].returnValue = "approve"; dialogs[0].close(); await flush();
   assert.equal(changes.length, 1);
   assert.equal(changes[0].expected, 7);
-  assert.equal(changes[0].input.policy.maxStakePerClient, 1000);
+  assert.equal(changes[0].input.policy.providerDeposit, 1000);
   assert.equal(changes[0].input.policy.limits.maxOutputBytes, 4194304);
   assert.equal(changes[0].input.policy.redelegatePayout, true);
   assert.equal("routes" in changes[0].input, false);

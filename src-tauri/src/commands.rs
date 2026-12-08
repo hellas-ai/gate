@@ -204,14 +204,30 @@ pub async fn revoke_gateway_key(state: State<'_, Arc<AppState>>, id: String) -> 
         .map_err(ApiError::internal)
 }
 #[tauri::command]
-pub async fn save_paid_pool(
+pub async fn paid_provider(
     state: State<'_, Arc<AppState>>,
-    input: PaidPoolInput,
-) -> ApiResult<()> {
+    id: String,
+    provider: String,
+) -> ApiResult<PaidProviderInput> {
     state
-        .save_paid_pool(input)
+        .paid_provider(&id, &provider)
         .await
         .map_err(ApiError::internal)
+}
+#[tauri::command]
+pub async fn save_paid_provider(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    input: PaidProviderInput,
+) -> ApiResult<()> {
+    state
+        .save_paid_provider(&id, input)
+        .await
+        .map_err(ApiError::internal)
+}
+#[tauri::command]
+pub fn paid_acceptance_defaults() -> PaidAcceptanceDefaults {
+    PaidAcceptanceDefaults(Default::default())
 }
 #[tauri::command]
 pub async fn cancel_run(state: State<'_, Arc<AppState>>, id: String) -> ApiResult<()> {

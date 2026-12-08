@@ -1,13 +1,14 @@
 import "./style.css";
 import { api, debug } from "./api.ts";
 import type * as T from "./types.ts";
-import { escapeHtml as e, field, area, select, text, lines, number, checked, requestId, periodPicker, period, targetFields, client, approve, paidFields, paidPool, paidServeFields, paidServe, id } from "./forms.ts";
+import { escapeHtml as e, field, area, select, text, lines, number, checked, requestId, periodPicker, period, targetFields, client, approve, paidFields, paidProvider, paidServeFields, paidServe, id } from "./forms.ts";
 const element=document.querySelector<HTMLDivElement>("#app");if(!element)throw new Error("missing app");const root=element;
 root.innerHTML='<main><h1>Hellas Gate</h1><p id="error" role="alert">Connecting to local authority…</p><button data-action="retry">Retry connection</button></main>';
 type View="run"|"serve"|"contacts"|"gateway"|"history"|"settings";
 let view:View="settings";
 let status:T.AppStatus|null=null;
 let provider:T.ProviderView={revision:0,upstreams:[],resources:[]};
+let loadedPaidProvider: {id:string,input:T.PaidProviderInput}|undefined;
 let output="";let activeRun="";let setupPending=false;
 function error(value:unknown):void {debug("uiError");const message=value&&typeof value==="object"&&"message" in value?value.message:value;let node=document.querySelector("#error");if(!node){node=document.createElement("p");node.id="error";node.setAttribute("role","alert");root.append(node);}node.textContent=String(message);}
 function message(value:string):void {const node=document.querySelector("#message");if(node)node.textContent=value;}
@@ -22,8 +23,8 @@ async function render():Promise<void>{
     case "history":content.innerHTML=historyView(await api.history());break;
     case "serve":provider=await api.provider();content.innerHTML=serve();break;
     case "contacts":provider=await api.provider();content.innerHTML=contactsView(await api.contacts(),await api.shares(),await api.accesses());break;
-    case "run":content.innerHTML=run(await api.accesses());break;
-    case "gateway":content.innerHTML=gateway(await api.accesses(),await api.gatewayKeys());break;
+    case "run":content.innerHTML=run(await api.accesses(),await api.paidAcceptanceDefaults());break;
+    case "gateway":content.innerHTML=gateway(await api.accesses(),await api.gatewayKeys(),await api.paidAcceptanceDefaults());break;
   }
   updateFunding();
 }
@@ -50,8 +51,8 @@ function contactsView(contacts:T.ContactView[],shares:T.ShareView[],access:T.Acc
   <h2>Issued shares</h2>${shares.map(s=>`<article><p>${e(s.label)} · ${e(s.contact)} · device ${e(s.holder)}</p><p>Expires ${new Date(s.expires).toLocaleString()} · credential ${e(s.credential)}</p><button data-action="export-access" data-id="${e(s.id)}">Reconcile and export bundle</button><button data-action="revoke-share" data-id="${e(s.id)}">Revoke grant and credential</button>${s.allowances.map(a=>`<p>${e(a)} <button data-action="pause" data-id="${e(a)}">Pause</button><button data-action="resume" data-id="${e(a)}">Resume</button><button data-action="quota" data-id="${e(a)}">Edit quota</button></p>`).join("")}</article>`).join("")}
   <div id="quota-edit"></div><h2>Import access</h2><form id="access">${area("bundle","AccessBundle v2") }<p>Import checks this person and device.</p><button>Import into vault</button></form>${access.map(a=>`<p>${e(a.label||a.id)} · expires ${new Date(a.expires).toLocaleString()} · allowances ${e(a.allowances.join(", "))}</p>`).join("")}`;
 }
-function run(access:T.AccessView[]):string {return `<h1>Run Fetch</h1><form id="run">${targetFields(access)}${area("input","Request JSON (actual Fetch content)",'{"model":"your-model","input":"Hello","max_output_tokens":64,"store":false}')}<button>Run</button><button type="button" data-action="cancel">Cancel</button></form><pre id="output">${e(output)}</pre>${paidFields()}`;}
-function gateway(access:T.AccessView[],keys:T.GatewayKeyView[]):string{return `<h1>Gateway</h1><p>${e(status?.gateway.state)} · ${e(status?.gateway.detail)}</p><button data-action="gateway-address">Show listener address</button><button data-action="gateway-stop">Stop and drain</button><form id="gateway">${targetFields(access)}${select("mode","Presentation",[["responses","Responses"],["http","HTTP"]])}${field("port","Loopback port (0 selects a free port)","0","number")}<label><input name="zdr" type="checkbox" checked>Zero data retention (no request archive)</label><fieldset><legend>HTTP route</legend>${field("path","Local path","/proxy","text",false)}${field("httpMethod","Method","POST","text",false)}${field("url","Upstream HTTPS URL","","text",false)}${field("bytes","Response byte ceiling","1048576","number")}</fieldset><button>Apply and start gateway</button></form><h2>Named gateway keys</h2><form id="gateway-key">${requestId()}${field("label","Key name")}${periodPicker()}<button>Issue gateway.invoke-only key</button></form>${keys.map(k=>`<article><p>${e(k.label)} · ${e(k.id)} · expires ${new Date(k.expires).toLocaleString()} · ${e(k.state)}</p>${k.state==="pending"?`<button data-action="reconcile-key" data-id="${e(k.id)}" data-label="${e(k.label)}" data-expires="${k.expires}">Reconcile prepared key</button><button data-action="revoke-key" data-id="${e(k.id)}" data-pending="true">Cancel preparation</button>`:k.state==="active"?`<button data-action="revoke-key" data-id="${e(k.id)}">Revoke</button><button data-action="rotate-key" data-id="${e(k.id)}" data-label="${e(k.label)}">Rotate (new 1 week key; revoke old)</button>`:`<button data-action="revoke-key" data-id="${e(k.id)}">Finish retirement / clear retained secret</button>`}</article>`).join("")}${paidFields()}`;}
+function run(access:T.AccessView[],defaults:T.PaidAcceptanceInput):string {return `<h1>Run Fetch</h1><form id="run">${targetFields(access)}${area("input","Request JSON (actual Fetch content)",'{"model":"your-model","input":"Hello","max_output_tokens":64,"store":false}')}<button>Run</button><button type="button" data-action="cancel">Cancel</button></form><pre id="output">${e(output)}</pre>${paidFields(defaults,loadedPaidProvider?.id,loadedPaidProvider?.input)}`;}
+function gateway(access:T.AccessView[],keys:T.GatewayKeyView[],defaults:T.PaidAcceptanceInput):string{return `<h1>Gateway</h1><p>${e(status?.gateway.state)} · ${e(status?.gateway.detail)}</p><button data-action="gateway-address">Show listener address</button><button data-action="gateway-stop">Stop and drain</button><form id="gateway">${targetFields(access)}${select("mode","Presentation",[["responses","Responses"],["http","HTTP"]])}${field("port","Loopback port (0 selects a free port)","0","number")}<label><input name="zdr" type="checkbox" checked>Zero data retention (no request archive)</label><fieldset><legend>HTTP route</legend>${field("path","Local path","/proxy","text",false)}${field("httpMethod","Method","POST","text",false)}${field("url","Upstream HTTPS URL","","text",false)}${field("bytes","Response byte ceiling","1048576","number")}</fieldset><button>Apply and start gateway</button></form><h2>Named gateway keys</h2><form id="gateway-key">${requestId()}${field("label","Key name")}${periodPicker()}<button>Issue gateway.invoke-only key</button></form>${keys.map(k=>`<article><p>${e(k.label)} · ${e(k.id)} · expires ${new Date(k.expires).toLocaleString()} · ${e(k.state)}</p>${k.state==="pending"?`<button data-action="reconcile-key" data-id="${e(k.id)}" data-label="${e(k.label)}" data-expires="${k.expires}">Reconcile prepared key</button><button data-action="revoke-key" data-id="${e(k.id)}" data-pending="true">Cancel preparation</button>`:k.state==="active"?`<button data-action="revoke-key" data-id="${e(k.id)}">Revoke</button><button data-action="rotate-key" data-id="${e(k.id)}" data-label="${e(k.label)}">Rotate (new 1 week key; revoke old)</button>`:`<button data-action="revoke-key" data-id="${e(k.id)}">Finish retirement / clear retained secret</button>`}</article>`).join("")}${paidFields(defaults,loadedPaidProvider?.id,loadedPaidProvider?.input)}`;}
 function historyView(entries:T.HistoryEntry[]):string{return `<h1>History</h1><button data-action="clear-history">Clear history</button>${entries.map(h=>`<article><strong>${e(h.status)}</strong><pre>${e(h.request)}</pre><pre>${e(h.result)}</pre><p>${e(h.verification||h.error)}</p><button data-action="delete-history" data-id="${e(h.id)}">Delete</button></article>`).join("")}`;}
 function updateFunding(): void {
   for (const form of root.querySelectorAll<HTMLFormElement>("#run,#gateway")) {
@@ -73,6 +74,12 @@ root.addEventListener("change",updateFunding);
 root.addEventListener("click",event=>{const button=(event.target as Element).closest<HTMLButtonElement>("button");if(!button)return;if(button.form?.id==="initialize")debug("setupClicked");if(button.dataset.view){view=button.dataset.view as View;void render().catch(error);return;}if(button.dataset.action)void action(button).catch(error);});
 async function action(button:HTMLButtonElement):Promise<void>{
   const action=button.dataset.action;const record=button.dataset.id??"";
+  if(action==="load-paid-provider" && button.form){
+    const data=new FormData(button.form),id=text(data,"id");
+    const input=await api.paidProvider(id,text(data,"provider"));
+    loadedPaidProvider={id,input};
+    await render();return;
+  }
   if(action==="export-contact-card"){if(button.disabled)return;button.disabled=true;try{if(!await approve("Sign a contact card containing your identity and display name for sharing. This grants no access."))return;button.textContent="Waiting for owner approval…";await api.exportContactCard();}finally{button.disabled=false;button.textContent="Create contact card";}}
   else if(action==="retry-open")await api.retryOpen();
   else if(action==="restart"){if(!await approve("Drain the host and accepted Run work, then restart Gate with the saved UDP port.",false))return;await api.restart();return;}
@@ -123,10 +130,14 @@ async function submit(form:HTMLFormElement):Promise<void>{
   else if(operation==="listen-port")await api.saveListenPort(number(data,"port")||null);
   else if(operation==="paid-serve"){
     const input=paidServe(data),p=input.policy;
-    if(!await approve(`Approve automatic paid offers for ${p.service}/${p.method}: price ${p.fixedPrice}, ${p.jobsPerChannel} jobs per channel, at most ${p.maxStakePerClient} stake per client and ${p.maxOpenOffers} open offers, bond lifetime ${p.bondLifetimeBlocks} blocks. Omission collateral ${p.omissionBond}; returned stake ${p.redelegatePayout?"stays delegated":"returns undelegated"}. Per job: request ${p.limits.maxRequestBodyBytes} bytes, output ${p.limits.maxOutputBytes} bytes / ${p.limits.maxOutputEvents} events, timeout ${p.limits.executionTimeoutMs} ms. Existing channels retain their signed terms.`))return;
+    if(!await approve(`Approve automatic paid offers for ${p.service}/${p.method}: price ${p.fixedPrice}, ${p.jobsPerChannel} jobs per channel, up to ${p.maxOpenOffers} open offers and a lifetime of ${p.channelLifetimeBlocks} blocks. Client deposit ${p.clientDeposit}, with penalties of ${p.clientUnderstatementPenalty} for understatement and ${p.clientMissedTurnPenalty} for a missed turn. Provider deposit ${p.providerDeposit}, with penalties of ${p.providerUnderstatementPenalty} for understatement, ${p.providerViolationPenalty} for a violation and ${p.providerMissedTurnPenalty} for a missed turn. Penalties pay the counterparty. Returned provider funds ${p.redelegatePayout?"stay delegated":"return undelegated"}. Per job: request ${p.limits.maxRequestBodyBytes} bytes, output ${p.limits.maxOutputBytes} bytes / ${p.limits.maxOutputEvents} events, timeout ${p.limits.executionTimeoutMs} ms. Existing channels retain their signed terms.`))return;
     await api.configurePaidServe(provider.revision,input);
   }
-  else if(operation==="paid-pool")await api.savePaidPool(paidPool(data));
+  else if(operation==="paid-pool"){
+    const id=text(data,"id"),input=paidProvider(data);
+    await api.savePaidProvider(id,input);
+    loadedPaidProvider={id,input};
+  }
   else if(operation==="run"){
     output="";await api.run({kind:"fetch",input:String(data.get("input")??""),client:client(data)},event=>{
       if(event.type==="started")activeRun=event.data.runId;
