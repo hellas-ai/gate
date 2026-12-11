@@ -22,6 +22,7 @@ pub(crate) struct ConfiguredTarget {
     pub service: String,
     pub method: String,
     pub presentation: FetchPresentation,
+    pub policy: Option<hellas_rpc::protocol::invocation::InvocationPolicy>,
 }
 fn backend_id(channel: &str) -> String {
     format!(
@@ -39,14 +40,103 @@ fn route(
     let FetchRoutePolicy::SealedRoute { service, method } = &admission.route else {
         anyhow::bail!("select a named Fetch resource");
     };
-    Ok((
-        service.clone(),
-        method.clone(),
-        match admission.contract.schema() {
-            hellas_rpc::FetchSchema::HttpV1 => FetchPresentation::Http,
-            hellas_rpc::FetchSchema::StatelessResponsesV1 => FetchPresentation::Responses,
-        },
-    ))
+    let presentation = if admission.resource.as_ref().is_some_and(|resource| {
+        resource
+            .terms
+            .operations
+            .iter()
+            .any(|op| !op.formats.is_empty())
+    }) {
+        FetchPresentation::Responses
+    } else {
+        FetchPresentation::Http
+    };
+    Ok((service.clone(), method.clone(), presentation))
+}
+
+/// If a retained, unsettled paid channel for this backend's provider already exists in the
+/// client's journal store, return its signed invocation policy without asking the provider
+/// to quote a new channel.
+async fn retained_paid_policy(
+    paid: &hellas_sdk::PaidBackend,
+) -> anyhow::Result<Option<hellas_rpc::protocol::invocation::InvocationPolicy>> {
+    use hellas_channel::work_store::{
+        ChannelStore, JournalError, SetupEnd, SetupStore, WorkStoreError, discover_setups,
+    };
+    use hellas_sdk::kernel::{Secp256k1Verifier, Side};
+
+    let root = paid.options.journal_root();
+    let network = paid.options.config.network();
+    let found = discover_setups(&root, network).await?;
+    ensure!(
+        found.unidentified.is_empty(),
+        "unidentified paid client journal in store"
+    );
+    let verifier = Secp256k1Verifier::new();
+    for entry in found
+        .setups
+        .into_iter()
+        .filter(|entry| entry.side == Side::A)
+    {
+        let store = match Box::pin(SetupStore::open_existing(
+            &root,
+            network,
+            entry.setup_id,
+            Side::A,
+            &verifier,
+        ))
+        .await
+        {
+            Ok(store) => store,
+            Err(WorkStoreError::Journal(JournalError::Locked { .. })) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let state = store.into_state().await;
+        if matches!(
+            state.end(),
+            Some(SetupEnd::Aborted(_) | SetupEnd::Faulted(_))
+        ) {
+            continue;
+        }
+        let Some(descriptor) = state.close_descriptor() else {
+            continue;
+        };
+        let Some((_, signed)) = state.offer() else {
+            continue;
+        };
+        signed.check()?;
+        let address = hellas_sdk::client::ProviderAddress::of(&signed.offer().provider)?;
+        if address != paid.options.provider {
+            continue;
+        }
+        let unsettled = match state.origin() {
+            Some(origin) => match Box::pin(ChannelStore::open_existing(
+                &root,
+                descriptor.channel().clone(),
+                Side::A,
+                origin,
+                paid.options.content.clone(),
+                &verifier,
+            ))
+            .await
+            {
+                // The daemon observer holds open only unsettled funded channels.
+                Err(WorkStoreError::Journal(JournalError::Locked { .. }))
+                | Err(WorkStoreError::Journal(JournalError::Missing { .. })) => true,
+                Ok(mut journal) => {
+                    let settled = journal.state().is_settled();
+                    journal.close().await?;
+                    !settled
+                }
+                Err(error) => return Err(error.into()),
+            },
+            None => true,
+        };
+        if unsettled {
+            return Ok(Some(signed.offer().policy.invocation_policy.clone()));
+        }
+    }
+    Ok(None)
 }
 
 pub struct Clients {
@@ -64,7 +154,7 @@ impl Clients {
         input: &WorkTarget,
     ) -> anyhow::Result<ConfiguredTarget> {
         use hellas_sdk::daemon_config::{Backend, BackendKind};
-        let (id, kind, service, method, presentation) = match input {
+        let (id, kind, service, method, presentation, offered_policy) = match input {
             WorkTarget::Authorized {
                 access_id,
                 allowance,
@@ -105,6 +195,7 @@ impl Clients {
                     .context("selected resource is absent from this allowance")?;
                 let resource = policy.resource;
                 let (service, method, presentation) = route(&policy.invocation_policy)?;
+                let invocation_policy = policy.invocation_policy.clone();
                 let assurance = (*assurance).into();
                 let enrollment = &offer.offer().provider;
                 let provider = hellas_sdk::client::ProviderAddress::of(enrollment)?;
@@ -144,6 +235,7 @@ impl Clients {
                     service,
                     method,
                     presentation,
+                    Some(invocation_policy),
                 )
             }
             WorkTarget::Paid {
@@ -188,6 +280,7 @@ impl Clients {
                     selected.policy.service,
                     selected.policy.method,
                     selected.policy.presentation,
+                    None,
                 )
             }
         };
@@ -200,9 +293,14 @@ impl Clients {
             service,
             method,
             presentation,
+            policy: offered_policy,
         })
     }
     pub async fn target(&self, local: &LocalNode, input: &WorkTarget) -> anyhow::Result<Target> {
+        // Keep the quote and journal replay futures on the heap so callers stay small on the stack.
+        Box::pin(self.target_inner(local, input)).await
+    }
+    async fn target_inner(&self, local: &LocalNode, input: &WorkTarget) -> anyhow::Result<Target> {
         let selected = self.configuration(local, input).await?;
         let session = local.session(true).await?;
         let view = session
@@ -221,16 +319,32 @@ impl Clients {
         let active = backend
             .backend(&selected.id)
             .context("configured backend is unavailable")?;
-        let mut quoted = active.clone();
-        // The SDK bounds the quote with the paid client's own timeout.
-        quoted.quote(None).await?;
-        ensure!(quoted.fetch_routes().iter().any(|(schema, route)| {
-            matches!(route, hellas_rpc::protocol::invocation::fetch::FetchRoutePolicy::SealedRoute { service, method }
-                if *service == selected.service && *method == selected.method)
-                && matches!((schema, selected.presentation),
-                    (hellas_rpc::FetchSchema::HttpV1, FetchPresentation::Http)
-                    | (hellas_rpc::FetchSchema::StatelessResponsesV1, FetchPresentation::Responses))
-        }), "quoted route differs from selected policy");
+        let routes = if let hellas_sdk::BackendState::Paid(paid) = &active.state
+            && let Some(policy) = Box::pin(retained_paid_policy(paid)).await?
+        {
+            policy
+                .admissions
+                .into_iter()
+                .filter_map(|admission| match admission {
+                    hellas_rpc::protocol::invocation::Admission::Fetch { admission } => {
+                        Some(admission.route)
+                    }
+                    _ => None,
+                })
+                .collect()
+        } else {
+            let mut quoted = active.clone();
+            // The SDK bounds the quote with the paid client's own timeout.
+            Box::pin(quoted.quote(None)).await?;
+            quoted.fetch_routes()
+        };
+        ensure!(
+            routes.iter().any(|route| {
+                matches!(route, hellas_rpc::protocol::invocation::fetch::FetchRoutePolicy::SealedRoute { service, method }
+                    if *service == selected.service && *method == selected.method)
+            }),
+            "quoted route differs from selected policy"
+        );
         Ok(Target {
             id: selected.id,
             backend,
@@ -297,18 +411,42 @@ mod tests {
     }
 
     #[test]
-    fn presentation_follows_the_schema_and_refuses_ambiguous_admissions() {
+    fn presentation_follows_the_offered_operations_and_refuses_ambiguous_admissions() {
         let http = hellas_rpc::FetchContract::http().unwrap();
-        let responses = hellas_adaptors::openai::responses::fetch::responses_contract().unwrap();
-        for (contract, presentation) in [
-            (http.clone(), FetchPresentation::Http),
-            (responses, FetchPresentation::Responses),
-        ] {
-            let selected = policy(contract);
-            selected.validate().unwrap();
-            let (_, _, actual) = route(&selected).unwrap();
-            assert_eq!(actual, presentation);
-        }
+        let plain = policy(http.clone());
+        plain.validate().unwrap();
+        assert_eq!(route(&plain).unwrap().2, FetchPresentation::Http);
+
+        let mut dialect = policy(http.clone());
+        let profile = hellas_fetch::profile::Profile::OpenaiResponsesV1 {
+            max_output_tokens: 64,
+        };
+        let mut op = hellas_fetch::resource::Operation::plain("POST", "/v1/responses", 4096, &[]);
+        op.max_response_bytes = 64 << 10;
+        op.headers = profile.default_headers();
+        op.formats
+            .insert(hellas_fetch::dialect::Dialect::OpenaiResponses);
+        op.models = Some(hellas_fetch::resource::ModelPolicy::Only(vec!["m".into()]));
+        op.profile = Some(profile);
+        let Admission::Fetch { admission } = &mut dialect.admissions[0] else {
+            unreachable!();
+        };
+        admission.resource = Some(Box::new(
+            hellas_rpc::protocol::invocation::fetch::SharedResource {
+                resource: ResourceId(hellas_auth::Digest::hash(b"dialect-test")),
+                terms: hellas_fetch::HttpResource {
+                    origin: "https://api.openai.com".into(),
+                    tls: Some(hellas_fetch::HttpTls {
+                        roots: hellas_fetch::HttpTrustRoots::WebPki,
+                        spki_sha256: vec![],
+                    }),
+                    operations: vec![op],
+                },
+            },
+        ));
+        dialect.validate().unwrap();
+        assert_eq!(route(&dialect).unwrap().2, FetchPresentation::Responses);
+
         let mut ambiguous = policy(http);
         ambiguous.admissions.push(Admission::evaluator(
             hellas_rpc::protocol::invocation::compute::evaluator("cuda", "sm_80"),

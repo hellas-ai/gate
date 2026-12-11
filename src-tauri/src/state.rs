@@ -364,6 +364,7 @@ impl AppState {
             &local.session(true).await?,
             expected,
             ProviderChange::Codex { service, method },
+            Some(&local.vault),
         )
         .await?;
         Ok(true)
@@ -386,7 +387,7 @@ impl AppState {
         let _lock = self.operation.lock().await;
         let local = self.local().await?;
         let session = local.session(true).await?;
-        crate::provider_setup::configure(&session, expected, change).await
+        crate::provider_setup::configure(&session, expected, change, Some(&local.vault)).await
     }
     pub async fn provider_view(&self) -> anyhow::Result<ProviderView> {
         crate::provider_setup::view(self.local().await?.as_ref()).await

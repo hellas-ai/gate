@@ -132,19 +132,37 @@ impl From<RequiredAssurance> for hellas_rpc::Assurance {
     }
 }
 
-// The SDK's Responses limits, with camelCase names and a ts-rs type for the UI.
-#[derive(Deserialize, Serialize)]
+// Responses request/stream bounds carried in Gate's DTO and UI form.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "desktop", derive(TS))]
-#[cfg_attr(feature = "desktop", ts(export))]
-#[serde(
-    remote = "hellas_sdk::daemon_config::ResponsesLimits",
-    default = "hellas_sdk::daemon_config::ResponsesLimits::default",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
-struct ResponsesLimitsInput {
-    max_request_body_bytes: std::num::NonZeroU32,
-    max_output_events: std::num::NonZeroU32,
+#[cfg_attr(feature = "desktop", ts(export, rename = "ResponsesLimitsInput"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResponsesLimits {
+    pub max_request_body_bytes: std::num::NonZeroU32,
+    pub max_output_events: std::num::NonZeroU32,
+}
+const DEFAULT_MAX_REQUEST_BODY_BYTES: std::num::NonZeroU32 =
+    match std::num::NonZeroU32::new(hellas_fetch::http::MAX_HTTP_REQUEST_BODY_BYTES as u32) {
+        Some(value) => value,
+        None => panic!("MAX_HTTP_REQUEST_BODY_BYTES must be non-zero"),
+    };
+const DEFAULT_MAX_OUTPUT_EVENTS: std::num::NonZeroU32 = match std::num::NonZeroU32::new(32_768) {
+    Some(value) => value,
+    None => panic!("DEFAULT_MAX_OUTPUT_EVENTS must be non-zero"),
+};
+
+impl Default for ResponsesLimits {
+    fn default() -> Self {
+        Self {
+            max_request_body_bytes: DEFAULT_MAX_REQUEST_BODY_BYTES,
+            max_output_events: DEFAULT_MAX_OUTPUT_EVENTS,
+        }
+    }
+}
+impl ResponsesLimits {
+    pub const fn max_output_cap(events: u32) -> u32 {
+        ((events as u64 * 31) / 32) as u32
+    }
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "desktop", derive(TS))]
@@ -159,9 +177,8 @@ pub enum ResourceKind {
     OpenAi {
         model: String,
         max_output_tokens: u32,
-        #[serde(default, with = "ResponsesLimitsInput")]
-        #[cfg_attr(feature = "desktop", ts(as = "ResponsesLimitsInput"))]
-        limits: hellas_sdk::daemon_config::ResponsesLimits,
+        #[serde(default)]
+        limits: ResponsesLimits,
         /// Admit built-in tools that bill the owner more than tokens (image
         /// generation, code containers). Off unless the owner ticks it.
         #[serde(default)]
@@ -239,9 +256,7 @@ pub struct UpstreamView {
 pub struct ProviderView {
     pub revision: u64,
     // A new Responses resource starts from the SDK's limits.
-    #[serde(with = "ResponsesLimitsInput")]
-    #[cfg_attr(feature = "desktop", ts(as = "ResponsesLimitsInput"))]
-    pub default_response_limits: hellas_sdk::daemon_config::ResponsesLimits,
+    pub default_response_limits: ResponsesLimits,
     /// The largest output cap those limits allow (31/32 of the event limit).
     pub default_max_output_tokens: u32,
     pub upstreams: Vec<UpstreamView>,

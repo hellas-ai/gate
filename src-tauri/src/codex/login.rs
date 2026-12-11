@@ -7,13 +7,23 @@ use hellas_sdk::FetchRoute;
 use reqwest::{Client, RequestBuilder, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 use zeroize::Zeroizing;
+
+fn auth_http_client(https_only: bool) -> anyhow::Result<Client> {
+    Ok(Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
+        .https_only(https_only)
+        .build()?)
+}
 
 const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const ISSUER: &str = "https://auth.openai.com";
 /// Refresh a bearer this long before it expires.
+#[cfg(test)]
 const REFRESH_SKEW_SECONDS: u64 = 120;
 
 /// A context of the node's runtime: its clock is the authority's, and its
@@ -24,6 +34,7 @@ pub(crate) struct Login {
     vault: Vault,
     issuer: Url,
     http: Client,
+    #[cfg_attr(not(test), expect(dead_code))]
     clock: Clock,
     // Sign-in, refresh and forgetting must not overwrite each other's vault writes.
     pending: Mutex<Option<(FetchRoute, DeviceCode)>>,
@@ -54,21 +65,25 @@ pub(super) struct Tokens {
 
 impl Login {
     pub(crate) fn new(vault: Vault, clock: Clock) -> anyhow::Result<Self> {
-        Self::with_issuer(vault, Url::parse(ISSUER)?, clock)
+        Self::with_client(vault, Url::parse(ISSUER)?, auth_http_client(true)?, clock)
     }
+    #[cfg(test)]
     pub(super) fn with_issuer(vault: Vault, issuer: Url, clock: Clock) -> anyhow::Result<Self> {
+        Self::with_client(
+            vault,
+            issuer.clone(),
+            auth_http_client(issuer.scheme() == "https")?,
+            clock,
+        )
+    }
+    fn with_client(vault: Vault, issuer: Url, http: Client, clock: Clock) -> anyhow::Result<Self> {
         Ok(Self {
             vault,
             issuer,
-            http: hellas_providers::responses_http_client(Default::default())?,
+            http,
             clock,
             pending: Mutex::default(),
         })
-    }
-
-    /// The runtime context the sign-in reads time from.
-    pub(super) fn clock(&self) -> Clock {
-        self.clock.clone()
     }
 
     /// Start device sign-in for a route and return the code the owner enters.
@@ -127,6 +142,7 @@ impl Login {
     }
 
     /// The route's bearer, refreshed first if it expires within the skew.
+    #[cfg(test)]
     pub(super) async fn tokens(&self, route: &FetchRoute) -> anyhow::Result<Tokens> {
         let _pending = self.pending.lock().await;
         let current = self
@@ -159,7 +175,9 @@ impl Login {
         {
             *pending = None;
         }
-        self.vault.delete(&key(route)).await
+        self.vault.delete(&key(route)).await?;
+        self.vault.delete(&access_key(route)).await?;
+        self.vault.delete(&account_key(route)).await
     }
 
     async fn read(&self, route: &FetchRoute) -> anyhow::Result<Option<Tokens>> {
@@ -174,7 +192,13 @@ impl Login {
     }
     async fn save(&self, route: &FetchRoute, tokens: &Tokens) -> anyhow::Result<()> {
         let encoded = Zeroizing::new(serde_json::to_vec(tokens)?);
-        self.vault.set(&key(route), &encoded).await
+        self.vault.set(&key(route), &encoded).await?;
+        self.vault
+            .set(&access_key(route), tokens.access_token.as_bytes())
+            .await?;
+        self.vault
+            .set(&account_key(route), tokens.account_id.as_bytes())
+            .await
     }
 }
 
@@ -215,6 +239,14 @@ fn key(route: &FetchRoute) -> String {
         &[route.service.as_bytes(), route.method.as_bytes()],
     );
     format!("codex-{}", hex::encode(hash.as_bytes()))
+}
+
+pub(crate) fn access_key(route: &FetchRoute) -> String {
+    format!("{}-access", key(route))
+}
+
+pub(crate) fn account_key(route: &FetchRoute) -> String {
+    format!("{}-account", key(route))
 }
 
 /// The unverified payload of a JWT from the fixed issuer: the vendor checks

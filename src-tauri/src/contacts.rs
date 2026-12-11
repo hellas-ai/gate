@@ -604,16 +604,21 @@ pub(crate) fn resource_grant(
         allowance.cached_input_tokens_per_day,
     );
     let (limits, quota) = match (metered, tokens) {
-        (true, (Some(uncached), Some(cached))) => (
-            vec![],
-            Some(hellas_share::MeteredQuota {
-                requests_per_day: requests,
-                input_tokens_per_day: NonZeroU64::new(uncached)
-                    .context("input tokens per day must be positive")?,
-                cached_input_tokens_per_day: NonZeroU64::new(cached)
-                    .context("cached input tokens per day must be positive")?,
-            }),
-        ),
+        (true, (Some(uncached), Some(cached))) => {
+            let uncached =
+                NonZeroU64::new(uncached).context("input tokens per day must be positive")?;
+            let cached =
+                NonZeroU64::new(cached).context("cached input tokens per day must be positive")?;
+            (
+                vec![],
+                Some(hellas_share::MeteredQuota {
+                    requests_per_day: requests,
+                    input_tokens_per_day: uncached,
+                    cached_input_tokens_per_day: cached,
+                    cache_write_tokens_per_day: uncached,
+                }),
+            )
+        }
         (true, _) => anyhow::bail!(
             "resource {} is metered: share it with requests, uncached input tokens and cached input tokens per day",
             allowance.resource
@@ -691,7 +696,7 @@ mod tests {
                 keys: vec![],
             },
         ] {
-            crate::provider_setup::change(&mut document, change).unwrap();
+            crate::provider_setup::change(&mut document, change, None).unwrap();
         }
         crate::provider_setup::resources(
             &mut document,
@@ -738,6 +743,7 @@ mod tests {
                 requests_per_day: 100.try_into().unwrap(),
                 input_tokens_per_day: 1_000.try_into().unwrap(),
                 cached_input_tokens_per_day: 10_000.try_into().unwrap(),
+                cache_write_tokens_per_day: 1_000.try_into().unwrap(),
             })
         );
         assert_eq!(chat.max_in_flight.get(), 9);

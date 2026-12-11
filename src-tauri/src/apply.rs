@@ -175,6 +175,7 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                     service: upstream.service,
                     method: upstream.method,
                 },
+                Some(&local.vault),
             )?;
         } else if responses {
             ensure!(
@@ -188,6 +189,7 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                     method: upstream.method,
                     secret: upstream.keys[0].secret.clone(),
                 },
+                Some(&local.vault),
             )?;
         } else {
             provider_setup::change(
@@ -200,6 +202,7 @@ pub async fn plan(local: &LocalNode, mut document: DesiredState) -> anyhow::Resu
                     allow_private_addresses: upstream.allow_private_addresses,
                     keys: upstream.keys,
                 },
+                Some(&local.vault),
             )?;
         }
         if let Some(old) = snapshot.document.backends.get(&id) {
