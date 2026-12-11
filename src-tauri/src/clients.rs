@@ -78,14 +78,19 @@ async fn retained_paid_policy(
         .into_iter()
         .filter(|entry| entry.side == Side::A)
     {
-        let store =
-            match SetupStore::open_existing(&root, network, entry.setup_id, Side::A, &verifier)
-                .await
-            {
-                Ok(store) => store,
-                Err(WorkStoreError::Journal(JournalError::Locked { .. })) => continue,
-                Err(error) => return Err(error.into()),
-            };
+        let store = match Box::pin(SetupStore::open_existing(
+            &root,
+            network,
+            entry.setup_id,
+            Side::A,
+            &verifier,
+        ))
+        .await
+        {
+            Ok(store) => store,
+            Err(WorkStoreError::Journal(JournalError::Locked { .. })) => continue,
+            Err(error) => return Err(error.into()),
+        };
         let state = store.into_state().await;
         if matches!(
             state.end(),
@@ -105,14 +110,14 @@ async fn retained_paid_policy(
             continue;
         }
         let unsettled = match state.origin() {
-            Some(origin) => match ChannelStore::open_existing(
+            Some(origin) => match Box::pin(ChannelStore::open_existing(
                 &root,
                 descriptor.channel().clone(),
                 Side::A,
                 origin,
                 paid.options.content.clone(),
                 &verifier,
-            )
+            ))
             .await
             {
                 // The daemon observer holds open only unsettled funded channels.
@@ -292,6 +297,10 @@ impl Clients {
         })
     }
     pub async fn target(&self, local: &LocalNode, input: &WorkTarget) -> anyhow::Result<Target> {
+        // Keep the quote and journal replay futures on the heap so callers stay small on the stack.
+        Box::pin(self.target_inner(local, input)).await
+    }
+    async fn target_inner(&self, local: &LocalNode, input: &WorkTarget) -> anyhow::Result<Target> {
         let selected = self.configuration(local, input).await?;
         let session = local.session(true).await?;
         let view = session
@@ -311,7 +320,7 @@ impl Clients {
             .backend(&selected.id)
             .context("configured backend is unavailable")?;
         let routes = if let hellas_sdk::BackendState::Paid(paid) = &active.state
-            && let Some(policy) = retained_paid_policy(paid).await?
+            && let Some(policy) = Box::pin(retained_paid_policy(paid)).await?
         {
             policy
                 .admissions
@@ -326,7 +335,7 @@ impl Clients {
         } else {
             let mut quoted = active.clone();
             // The SDK bounds the quote with the paid client's own timeout.
-            quoted.quote(None).await?;
+            Box::pin(quoted.quote(None)).await?;
             quoted.fetch_routes()
         };
         ensure!(

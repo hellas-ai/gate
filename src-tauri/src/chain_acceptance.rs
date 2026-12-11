@@ -415,9 +415,9 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     let events = std::sync::Mutex::new(vec![]);
     let id = sealing_while(
         &mut devnet,
-        crate::run::execute(&bob, request.clone(), |event| {
+        Box::pin(crate::run::execute(&bob, request.clone(), |event| {
             events.lock().unwrap().push(event)
-        }),
+        })),
     )
     .await
     .unwrap();
@@ -498,14 +498,14 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             .unwrap();
     let mut session = sealing_while(
         &mut devnet,
-        hellas_sdk::paid_client::PaidWorkSession::open(
+        Box::pin(hellas_sdk::paid_client::PaidWorkSession::open(
             args.clone(),
             endpoint.clone(),
             signer.clone(),
             owner.clone(),
             hellas_sdk::paid_client::SessionOpenMode::Retained,
             Default::default(),
-        ),
+        )),
     )
     .await
     .unwrap();
@@ -553,14 +553,14 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     drop(session);
     let mut reopened = sealing_while(
         &mut devnet,
-        hellas_sdk::paid_client::PaidWorkSession::open(
+        Box::pin(hellas_sdk::paid_client::PaidWorkSession::open(
             args.clone(),
             endpoint.clone(),
             signer,
             owner,
             hellas_sdk::paid_client::SessionOpenMode::Retained,
             Default::default(),
-        ),
+        )),
     )
     .await
     .unwrap();
