@@ -1,12 +1,11 @@
 //! Standing paid terms and requester settings use the SDK's authority and funding owner.
 use crate::{dto::*, vault};
 use anyhow::{Context, ensure};
-use hellas_authority::model::http_usage::AccountingProfile;
 use hellas_channel::model::{
     paid_policy::{OfferPolicy, OfferTiming, PaidPolicy},
     work::PaidChannelPolicy,
 };
-use hellas_rpc::protocol::invocation::{fetch::FetchRoutePolicy, responses::ResponsesSettings};
+use hellas_rpc::protocol::invocation::fetch::FetchRoutePolicy;
 use hellas_sdk::{
     daemon_config::Document,
     kernel::{Penalty, PenaltyRoute, Side, SideTerms},
@@ -89,35 +88,22 @@ pub fn standing_policy(input: &PaidPolicyInput, document: &Document) -> anyhow::
     let resource = resource
         .fetch_policy(backend)
         .map_err(anyhow::Error::from_boxed)?;
-    // Paid jobs are not metered against an input-token budget, so Hellas
-    // sells only a Responses resource that restricts the request settings.
-    ensure!(
-        resource
-            .responses
-            .as_ref()
-            .is_none_or(|r| !matches!(r.settings, ResponsesSettings::Unrestricted(_))),
-        "resource {} admits any Responses request settings, so it cannot be sold: paid jobs are not metered against an input-token budget",
-        input.resource
-    );
-    if let Some(http) = &resource.http {
-        // A buyer's model and output are checked only for grants.
-        ensure!(
-            http.accounting == AccountingProfile::None && http.model_policy.is_none(),
-            "resource {} meters usage or allows only listed models, which only a share checks, so it cannot be sold",
-            input.resource
-        );
+    if let Some(http) = resource.http() {
+        http.validate()?;
         // Response bodies stream as base64: three bytes take four.
         let deliverable = resource.invocation_policy.limits.max_output_bytes / 4 * 3;
-        ensure!(
-            u64::from(http.max_response_bytes) <= deliverable,
-            "resource {}: maximum response bytes ({}) exceed the {deliverable} a paid job can deliver, so it cannot be sold",
-            input.resource,
-            http.max_response_bytes
-        );
+        for operation in &http.operations {
+            ensure!(
+                u64::from(operation.max_response_bytes) <= deliverable,
+                "resource {}: maximum response bytes ({}) exceed the {deliverable} a paid job can deliver, so it cannot be sold",
+                input.resource,
+                operation.max_response_bytes
+            );
+        }
     }
     let policy = PaidPolicy {
         channel_policy: terms.channel_policy,
-        invocation_policy: resource.paid_invocation_policy(),
+        invocation_policy: resource.invocation_policy,
         fixed_price: terms.fixed_price,
         timing: terms.timing,
         offers: terms.offers,
@@ -278,7 +264,7 @@ pub async fn configure_serve(
     session: &crate::control::Session,
     input: PaidServeInput,
 ) -> anyhow::Result<()> {
-    use hellas_auth::authority::Revision;
+    use hellas_admission::Revision;
     use hellas_authority::model::grant::admin::WorkControlCommand;
     use hellas_sdk::daemon_config::Listener;
     let snapshot = session.view().await?;

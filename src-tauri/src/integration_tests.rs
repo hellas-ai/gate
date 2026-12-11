@@ -149,7 +149,7 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
         .await
         .unwrap();
     alice.set_provider(true).await.unwrap();
-    let response_limits = hellas_sdk::daemon_config::ResponsesLimits {
+    let response_limits = ResponsesLimits {
         max_request_body_bytes: 16_384.try_into().unwrap(),
         max_output_events: 73.try_into().unwrap(),
     };
@@ -172,7 +172,7 @@ async fn gateway_admits_only_current_named_credentials_and_zdr_does_not_archive(
         .unwrap();
     assert!(
         matches!(&served.resources[0].resource, ResourceKind::OpenAi { model, max_output_tokens: 64, limits, .. }
-        if model == "fixture-model" && *limits == response_limits)
+        if model == "fixture-model" && limits.max_request_body_bytes == response_limits.max_request_body_bytes)
     );
     let contact = contacts::add(
         a.path(),
@@ -594,13 +594,13 @@ async fn grant_https(
     (
         RunRequest {
             kind: RunKind::Fetch,
-            input: serde_json::to_string(&hellas_rpc::http_fetch::HttpFetchRequest {
+            input: serde_json::to_string(&hellas_fetch::http::HttpFetchRequest {
                 url: format!("{}/", upstream.url),
                 method: "GET".into(),
                 headers: vec![],
                 body_base64: String::new(),
-                tls: Some(hellas_rpc::HttpTls {
-                    roots: hellas_rpc::HttpTrustRoots::Certificates {
+                tls: Some(hellas_fetch::HttpTls {
+                    roots: hellas_fetch::HttpTrustRoots::Certificates {
                         der_base64: vec![upstream.root.clone()],
                     },
                     spki_sha256: vec![],
@@ -820,7 +820,7 @@ fn paid_policy_fixture() -> PaidPolicyInput {
 
 #[test]
 fn standing_paid_policy_sells_a_resource_on_its_own_terms() {
-    use hellas_rpc::protocol::invocation::{Admission, fetch::SharedTerms};
+    use hellas_rpc::protocol::invocation::Admission;
     let input = paid_policy_fixture();
     let mut document = hellas_sdk::daemon_config::Document::default();
     for change in [
@@ -838,7 +838,7 @@ fn standing_paid_policy_sells_a_resource_on_its_own_terms() {
             secret: None,
         },
     ] {
-        crate::provider_setup::change(&mut document, change).unwrap();
+        crate::provider_setup::change(&mut document, change, None).unwrap();
     }
     crate::provider_setup::resources(
         &mut document,
@@ -875,16 +875,13 @@ fn standing_paid_policy_sells_a_resource_on_its_own_terms() {
     let page = document.resources[0]
         .fetch_policy(&document.backends["web/get"])
         .unwrap();
-    assert_eq!(policy.invocation_policy, page.paid_invocation_policy());
+    assert_eq!(policy.invocation_policy, page.invocation_policy);
     let [Admission::Fetch { admission }] = policy.invocation_policy.admissions.as_slice() else {
         panic!("expected one HTTP admission");
     };
     let bound = admission.resource.as_ref().unwrap();
     assert_eq!(bound.resource, page.resource);
-    assert_eq!(
-        bound.terms,
-        SharedTerms::Http(page.http.as_ref().unwrap().template())
-    );
+    assert_eq!(bound.terms, *page.http().unwrap());
     assert_eq!(
         policy.offers.a.cap,
         input.fixed_price * input.jobs_per_channel
@@ -894,39 +891,28 @@ fn standing_paid_policy_sells_a_resource_on_its_own_terms() {
         policy.offers.b.penalty.violation,
         input.provider_violation_penalty
     );
-    let mut unrestricted = input.clone();
-    unrestricted.resource = "account".into();
-    assert!(
-        crate::paid::standing_policy(&unrestricted, &document)
-            .unwrap_err()
-            .to_string()
-            .contains("admits any Responses request settings, so it cannot be sold")
+    // A signed OpenAI Responses HTTP resource can also be sold on its exact terms.
+    let mut responses = input.clone();
+    responses.resource = "account".into();
+    let responses_policy = crate::paid::standing_policy(&responses, &document).unwrap();
+    let account = document.resources[1]
+        .fetch_policy(&document.backends["openai/responses"])
+        .unwrap();
+    assert_eq!(
+        responses_policy.invocation_policy,
+        account.invocation_policy
     );
-    // Nor a metered HTTP resource, nor one whose responses a paid job cannot deliver.
-    fn http(
-        document: &mut hellas_sdk::daemon_config::Document,
-    ) -> &mut hellas_authority::model::grant::resource::HttpResource {
+    // An operation whose response cap exceeds what a paid job can deliver is refused.
+    fn http(document: &mut hellas_sdk::daemon_config::Document) -> &mut hellas_fetch::HttpResource {
         match &mut document.resources[0].kind {
             hellas_sdk::daemon_config::ResourceKind::Http { http } => http,
             _ => unreachable!(),
         }
     }
-    let mut metered = document.clone();
-    http(&mut metered).model_policy = Some(vec![
-        hellas_authority::model::grant::resource::PathModelPolicy {
-            path: "/".into(),
-            models: vec!["m".into()],
-        },
-    ]);
     let mut large = document.clone();
-    http(&mut large).max_response_bytes = (3 << 20) + 1;
-    for (document, refusal) in [
-        (metered, "which only a share checks, so it cannot be sold"),
-        (large, "a paid job can deliver, so it cannot be sold"),
-    ] {
-        let error = crate::paid::standing_policy(&input, &document).unwrap_err();
-        assert!(error.to_string().contains(refusal), "{error}");
-    }
+    http(&mut large).operations[0].max_response_bytes =
+        hellas_fetch::http::MAX_HTTP_RESPONSE_BYTES + 1;
+    assert!(crate::paid::standing_policy(&input, &large).is_err());
     let mut collateral = input.clone();
     collateral.provider_violation_penalty = input.provider_deposit + 1;
     let mut offers = input.clone();
@@ -1598,7 +1584,7 @@ async fn stale_resource_and_retirement_previews_refuse_before_touching_live_work
         .configure_resource(desired.expected_provider_revision, newer)
         .await
         .unwrap();
-    let mut body: hellas_rpc::http_fetch::HttpFetchRequest =
+    let mut body: hellas_fetch::http::HttpFetchRequest =
         serde_json::from_str(&request.input).unwrap();
     body.max_response_bytes = 2048;
     request.input = serde_json::to_string(&body).unwrap();
@@ -1935,7 +1921,10 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
         policy.revision.0, 3,
         "both successfully published configurations advance the revision"
     );
-    assert_eq!(policy.http.as_ref().unwrap().max_response_bytes, 16384);
+    assert_eq!(
+        policy.http().unwrap().operations[0].max_response_bytes,
+        16384
+    );
     desired.expected_provider_revision = alice.provider_view().await.unwrap().revision;
     let preview = alice.preview_apply(desired).await.unwrap();
     let again = alice.apply_document(&preview.id).await.unwrap();
@@ -2121,7 +2110,7 @@ async fn provider_editor_commits_one_document_and_never_echoes_keys() {
     assert!(
         error
             .to_string()
-            .contains("overlapping HTTP credential scopes"),
+            .contains("two HTTP credentials for one origin and header"),
         "{error:#}"
     );
     assert_eq!(

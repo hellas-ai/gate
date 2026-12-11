@@ -1149,7 +1149,7 @@ dependencies = [
 [[package]]
 name = "commonware-actor"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "cfg-if",
  "commonware-macros",
@@ -1162,7 +1162,7 @@ dependencies = [
 [[package]]
 name = "commonware-broadcast"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "commonware-actor",
  "commonware-codec",
@@ -1178,7 +1178,7 @@ dependencies = [
 [[package]]
 name = "commonware-codec"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "bytes",
  "cfg-if",
@@ -1192,7 +1192,7 @@ dependencies = [
 [[package]]
 name = "commonware-codec-macros"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -1203,7 +1203,7 @@ dependencies = [
 [[package]]
 name = "commonware-coding"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -1221,7 +1221,7 @@ dependencies = [
 [[package]]
 name = "commonware-consensus"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "bytes",
  "cfg-if",
@@ -1251,7 +1251,7 @@ dependencies = [
 [[package]]
 name = "commonware-cryptography"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "ahash",
  "anyhow",
@@ -1292,7 +1292,7 @@ dependencies = [
 [[package]]
 name = "commonware-formatting"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "commonware-macros",
  "const-hex",
@@ -1301,7 +1301,7 @@ dependencies = [
 [[package]]
 name = "commonware-glue"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "bytes",
  "commonware-actor",
@@ -1325,7 +1325,7 @@ dependencies = [
 [[package]]
 name = "commonware-macros"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "commonware-macros-impl",
  "tokio",
@@ -1334,7 +1334,7 @@ dependencies = [
 [[package]]
 name = "commonware-macros-impl"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -1346,7 +1346,7 @@ dependencies = [
 [[package]]
 name = "commonware-math"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "bytes",
  "commonware-codec",
@@ -1359,7 +1359,7 @@ dependencies = [
 [[package]]
 name = "commonware-p2p"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "commonware-actor",
  "commonware-codec",
@@ -1385,7 +1385,7 @@ dependencies = [
 [[package]]
 name = "commonware-parallel"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "cfg-if",
  "commonware-macros",
@@ -1397,7 +1397,7 @@ dependencies = [
 [[package]]
 name = "commonware-resolver"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "bytes",
  "commonware-actor",
@@ -1418,7 +1418,7 @@ dependencies = [
 [[package]]
 name = "commonware-runtime"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "ahash",
  "bytes",
@@ -1452,7 +1452,7 @@ dependencies = [
 [[package]]
 name = "commonware-runtime-macros"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -1463,7 +1463,7 @@ dependencies = [
 [[package]]
 name = "commonware-storage"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "ahash",
  "anyhow",
@@ -1487,7 +1487,7 @@ dependencies = [
 [[package]]
 name = "commonware-stream"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "chacha20poly1305",
  "commonware-codec",
@@ -1506,7 +1506,7 @@ dependencies = [
 [[package]]
 name = "commonware-utils"
 version = "2026.7.0"
-source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=de4349e164bdff3c7f763585852a8446318ed779#de4349e164bdff3c7f763585852a8446318ed779"
+source = "git+https://github.com/georgewhewell/commonware-monorepo?rev=2f722aa24cdc8bead9083637b60e225a10082ca1#2f722aa24cdc8bead9083637b60e225a10082ca1"
 dependencies = [
  "ahash",
  "bytes",
@@ -3481,12 +3481,12 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "hellas-adaptors"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "base64 0.23.1",
  "futures-core",
  "futures-util",
- "hellas-executor",
+ "hellas-fetch",
  "hellas-rpc",
  "serde",
  "serde_json",
@@ -3497,15 +3497,17 @@ dependencies = [
 [[package]]
 name = "hellas-admission"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "serde",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "hellas-attestation"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "base64 0.23.1",
  "ciborium",
@@ -3525,10 +3527,11 @@ dependencies = [
 [[package]]
 name = "hellas-auth"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.4.3",
+ "hellas-admission",
  "hellas-webauthn",
  "hellas-xet",
  "hex",
@@ -3544,21 +3547,20 @@ dependencies = [
 [[package]]
 name = "hellas-authority"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-stream",
  "async-trait",
  "base64 0.23.1",
- "brotli",
  "bytes",
  "commonware-runtime",
- "flate2",
  "futures",
  "getrandom 0.4.3",
  "hellas-admission",
  "hellas-attestation",
  "hellas-auth",
  "hellas-channel",
+ "hellas-fetch",
  "hellas-kernel",
  "hellas-private",
  "hellas-rpc",
@@ -3578,13 +3580,12 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "zstd",
 ]
 
 [[package]]
 name = "hellas-chain"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-stream",
  "axum",
@@ -3637,7 +3638,7 @@ dependencies = [
 [[package]]
 name = "hellas-channel"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -3646,7 +3647,9 @@ dependencies = [
  "commonware-runtime",
  "futures",
  "getrandom 0.4.3",
+ "hellas-admission",
  "hellas-auth",
+ "hellas-fetch",
  "hellas-kernel",
  "hellas-private",
  "hellas-rpc",
@@ -3671,7 +3674,7 @@ dependencies = [
 [[package]]
 name = "hellas-client"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3711,7 +3714,7 @@ dependencies = [
 [[package]]
 name = "hellas-executor"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-trait",
  "commonware-runtime",
@@ -3739,6 +3742,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hellas-fetch"
+version = "0.1.0"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
+dependencies = [
+ "base64 0.23.1",
+ "brotli",
+ "flate2",
+ "hellas-private",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+ "zstd",
+]
+
+[[package]]
 name = "hellas-gate"
 version = "0.1.0"
 dependencies = [
@@ -3751,12 +3770,14 @@ dependencies = [
  "futures",
  "getrandom 0.4.3",
  "hellas-adaptors",
+ "hellas-admission",
  "hellas-attestation",
  "hellas-auth",
  "hellas-authority",
  "hellas-chain",
  "hellas-channel",
  "hellas-executor",
+ "hellas-fetch",
  "hellas-gateway",
  "hellas-genesis",
  "hellas-private",
@@ -3791,7 +3812,7 @@ dependencies = [
 [[package]]
 name = "hellas-gateway"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-stream",
  "axum",
@@ -3805,6 +3826,7 @@ dependencies = [
  "hellas-authority",
  "hellas-channel",
  "hellas-client",
+ "hellas-fetch",
  "hellas-presentation",
  "hellas-private",
  "hellas-rpc",
@@ -3832,7 +3854,7 @@ dependencies = [
 [[package]]
 name = "hellas-genesis"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "hex",
  "serde",
@@ -3845,7 +3867,7 @@ dependencies = [
 [[package]]
 name = "hellas-kernel"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "hellas-webauthn",
  "hellas-xet",
@@ -3856,7 +3878,7 @@ dependencies = [
 [[package]]
 name = "hellas-presentation"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "anyhow",
  "catena-models",
@@ -3874,7 +3896,7 @@ dependencies = [
 [[package]]
 name = "hellas-private"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",
@@ -3891,18 +3913,25 @@ dependencies = [
 [[package]]
 name = "hellas-providers"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-stream",
  "base64 0.23.1",
+ "bytes",
  "commonware-runtime",
  "futures",
  "hellas-adaptors",
  "hellas-auth",
  "hellas-executor",
+ "hellas-fetch",
  "hellas-private",
  "hellas-rpc",
  "hellas-wire",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "oauth2",
  "reqwest",
  "rustls",
  "serde",
@@ -3910,6 +3939,7 @@ dependencies = [
  "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
+ "tower",
  "tracing",
  "url",
  "webpki-roots",
@@ -3919,15 +3949,15 @@ dependencies = [
 [[package]]
 name = "hellas-rpc"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
- "base64 0.23.1",
  "base64ct",
  "bytes",
  "futures-core",
  "futures-util",
  "getrandom 0.4.3",
  "hellas-auth",
+ "hellas-fetch",
  "hellas-kernel",
  "hellas-webauthn",
  "hellas-wire",
@@ -3956,7 +3986,7 @@ dependencies = [
 [[package]]
 name = "hellas-sdk"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3967,6 +3997,7 @@ dependencies = [
  "futures",
  "futures-core",
  "hellas-adaptors",
+ "hellas-admission",
  "hellas-attestation",
  "hellas-auth",
  "hellas-authority",
@@ -3974,6 +4005,7 @@ dependencies = [
  "hellas-channel",
  "hellas-client",
  "hellas-executor",
+ "hellas-fetch",
  "hellas-gateway",
  "hellas-kernel",
  "hellas-private",
@@ -4005,9 +4037,10 @@ dependencies = [
 [[package]]
 name = "hellas-share"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "anyhow",
+ "hellas-admission",
  "hellas-auth",
  "hellas-authority",
  "hellas-channel",
@@ -4021,7 +4054,7 @@ dependencies = [
 [[package]]
 name = "hellas-store"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -4054,7 +4087,7 @@ dependencies = [
 [[package]]
 name = "hellas-webauthn"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "p256",
  "sha2 0.11.1",
@@ -4063,7 +4096,7 @@ dependencies = [
 [[package]]
 name = "hellas-wire"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "async-stream",
  "blake3",
@@ -4099,7 +4132,7 @@ dependencies = [
 [[package]]
 name = "hellas-xet"
 version = "0.1.0"
-source = "git+https://github.com/hellas-ai/hellas?rev=fc68d5245aafa56acf2a20916da6ef572d074cef#fc68d5245aafa56acf2a20916da6ef572d074cef"
+source = "git+https://github.com/hellas-ai/hellas?rev=794ec2623639146068af4918647a5ddad63855f3#794ec2623639146068af4918647a5ddad63855f3"
 dependencies = [
  "blake3",
  "gearhash",
@@ -6276,6 +6309,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "oauth2"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
+dependencies = [
+ "base64 0.21.7",
+ "chrono",
+ "getrandom 0.2.17",
+ "http",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "url",
+]
+
+[[package]]
 name = "objc2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7563,6 +7615,17 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rand"
+version = "0.8.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
+dependencies = [
+ "libc",
+ "rand_chacha 0.3.1",
+ "rand_core 0.6.4",
+]
+
+[[package]]
+name = "rand"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41"
@@ -7584,6 +7647,16 @@ dependencies = [
 
 [[package]]
 name = "rand_chacha"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88"
+dependencies = [
+ "ppv-lite86",
+ "rand_core 0.6.4",
+]
+
+[[package]]
+name = "rand_chacha"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3022b5f1df60f26e1ffddd6c66e8aa15de382ae63b3a0c1bfc0e4d3e3f325cb"
@@ -7600,6 +7673,15 @@ checksum = "3e6af7f3e25ded52c41df4e0b1af2d047e45896c2f3281792ed68a1c243daedb"
 dependencies = [
  "ppv-lite86",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "rand_core"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
+dependencies = [
+ "getrandom 0.2.17",
 ]
 
 [[package]]
