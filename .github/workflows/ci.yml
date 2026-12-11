@@ -77,10 +77,17 @@ jobs:
       - name: Build app
         env:
           APPLE_SIGNING_IDENTITY: '-'
-        run: nix develop --no-update-lock-file --command cargo tauri build --target aarch64-apple-darwin --bundles app -- --locked
+        run: nix develop --no-update-lock-file --command ./macos/build.sh aarch64-apple-darwin
 
       - name: Validate app bundle
         run: bash .github/scripts/verify-macos-app.sh "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/bundle/macos/Hellas Gate.app"
+
+      - name: Install and run the bundled CLI in a temporary home
+        run: |
+          app="$CARGO_TARGET_DIR/aarch64-apple-darwin/release/bundle/macos/Hellas Gate.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          export GATE_PACKAGED_EXECUTABLE="$app/Contents/MacOS/$executable"
+          nix develop --no-update-lock-file --command cargo test --locked --no-default-features --lib cli_install::tests::packaged_cli_installs_and_runs
 
   windows-cross:
     name: Windows compile (MinGW)

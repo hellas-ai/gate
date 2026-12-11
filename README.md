@@ -45,6 +45,20 @@ This is a compile check, not a Windows desktop runtime test. CI also builds a
 macOS ARM64 app. See [signing and provisioning](docs/SIGNING.md) for the signed
 application pipeline.
 
+## Command-line tool on macOS
+
+In the bundled macOS app, open Settings and choose **Install command-line
+tool**. This links the included `hellas` binary at `~/.local/bin/hellas`. Add
+`~/.local/bin` to your shell's PATH to run it as `hellas`, or invoke the full
+path. If you move the app to another location, remove the old link before
+installing again.
+
+The bundled binary runs the standard Hellas commands, including `hellas contact`
+and `hellas gateway`. With a provisioned profile, read Gate's node status using
+`hellas admin --profile PATH --control-socket SOCKET status`. The profile requires
+a pinned certificate and the device-bound credential that Gate can issue from
+**CLI device access**. Use the Gate app for changes that require its system passkey.
+
 ## Identity, control and custody
 
 First launch creates a system passkey on a signed, domain-associated macOS app.

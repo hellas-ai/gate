@@ -24,6 +24,24 @@ pub fn frontend_debug(event: FrontendEvent) {
     tracing::debug!(target: "hellas_gate::ui", ?event, "frontend event");
 }
 #[tauri::command]
+pub fn install_command_line_tool(app: tauri::AppHandle) -> ApiResult<std::path::PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        let app_executable = std::env::current_exe().map_err(ApiError::internal)?;
+        let home = app.path().home_dir().map_err(ApiError::internal)?;
+        crate::cli_install::install(&app_executable, &home).map_err(ApiError::internal)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err(ApiError::new(
+            "unsupported",
+            "The bundled command-line tool is available on macOS",
+        ))
+    }
+}
+#[tauri::command]
 pub async fn get_status(state: State<'_, Arc<AppState>>) -> ApiResult<AppStatus> {
     state.open_existing().await.map_err(ApiError::internal)?;
     state.status().await.map_err(ApiError::internal)
