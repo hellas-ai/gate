@@ -62,13 +62,19 @@ jobs:
 
   macos:
     name: macOS ARM64 app
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
           path: gate
           persist-credentials: false
+
+      - name: Log macOS environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
       - uses: ./gate/.github/actions/setup
 
       - name: Test software identities and local services

@@ -3,6 +3,7 @@ name: Release macOS app
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,7 +25,7 @@ defaults:
 jobs:
   release:
     name: Signed macOS ARM64 release
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 150
     permissions:
       contents: write
@@ -34,8 +35,19 @@ jobs:
           path: gate
           persist-credentials: false
 
+      - name: Log macOS environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+
       - name: Validate release version
-        run: python3 .github/scripts/release-version.py "$GITHUB_REF_NAME"
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 .github/scripts/release-version.py "$GITHUB_REF_NAME"
+          else
+            python3 .github/scripts/release-version.py
+          fi
 
       - uses: ./gate/.github/actions/setup
 
@@ -74,21 +86,40 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash .github/scripts/package-macos-release.sh
 
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hellas-gate-macos-arm64-${{ env.GATE_RELEASE_VERSION }}
+          path: ${{ env.GATE_RELEASE_DIR }}
+          retention-days: 14
+
+      - name: Write release summary
+        run: |
+          {
+            echo "## Signed macOS ARM64 Build"
+            echo "- **Version:** \`${GATE_RELEASE_VERSION}\`"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo "- **App Attest CDHash (sha256):** \`${GATE_APP_CDHASH}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publish release assets
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(python3 .github/scripts/release-version.py "$GITHUB_REF_NAME")
           dmg="$GATE_RELEASE_DIR/Hellas-Gate_${version}_aarch64.dmg"
           archive="$GATE_RELEASE_DIR/Hellas-Gate_${version}_aarch64.app.zip"
+          cdhash_file="$GATE_RELEASE_DIR/Hellas-Gate_${version}_aarch64.cdhash.txt"
           test -s "$dmg"
           test -s "$archive"
+          test -s "$cdhash_file"
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$dmg" "$archive" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$dmg" "$archive" "$cdhash_file" --repo "$GITHUB_REPOSITORY" --clobber
           else
             flags=()
             if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
-            gh release create "$GITHUB_REF_NAME" "$dmg" "$archive" \
+            gh release create "$GITHUB_REF_NAME" "$dmg" "$archive" "$cdhash_file" \
               --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
               --title "Hellas Gate $GITHUB_REF_NAME" "${flags[@]}"
           fi
