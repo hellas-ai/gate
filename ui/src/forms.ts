@@ -27,8 +27,8 @@ export function targetFields(access: T.AccessView[]): string {
 export function client(data: FormData): T.WorkTarget {
   return text(data,"funding")==="paid" ? {funding:"paid",poolId:text(data,"poolId"),provider:text(data,"provider"),service:text(data,"service"),method:text(data,"method")} : {funding:"authorized",accessId:text(data,"accessId"),allowance:text(data,"allowance"),resource:text(data,"resource"),assurance:assurance(data)};
 }
-export async function approve(summary: string, passkey = true): Promise<boolean> {
-  const dialog=document.createElement("dialog"); dialog.innerHTML=`<form method="dialog"><h2>Owner approval</h2><p></p><button value="cancel">Cancel</button><button value="approve">${passkey?"Continue to passkey":"Apply changes"}</button></form>`;
+export async function approve(summary: string, passkey = true, labels?: {title:string;confirm:string}): Promise<boolean> {
+  const dialog=document.createElement("dialog"); dialog.innerHTML=`<form method="dialog"><h2>${escapeHtml(labels?.title ?? "Owner approval")}</h2><p></p><button value="cancel">Cancel</button><button value="approve">${escapeHtml(labels?.confirm ?? (passkey?"Continue to passkey":"Apply changes"))}</button></form>`;
   const p=dialog.querySelector("p");if(p)p.textContent=summary;
   document.body.append(dialog);dialog.showModal();debug("approvalShown");
   return new Promise(resolve=>dialog.addEventListener("close",()=>{const accepted=dialog.returnValue==="approve";debug(accepted?"approvalAccepted":"approvalCancelled");dialog.remove();resolve(accepted);},{once:true}));

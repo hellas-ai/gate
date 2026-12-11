@@ -10,7 +10,7 @@ repository.workspace = true
 [features]
 default = ["desktop"]
 chain-tests = ["hellas-chain/test-support"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:ts-rs"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:gtk", "dep:rfd", "dep:ts-rs"]
 
 [lib]
 path = "src/lib.rs"
@@ -63,6 +63,12 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net",
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+rfd = { version = "0.15.4", default-features = false, optional = true }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }

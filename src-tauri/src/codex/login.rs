@@ -151,6 +151,16 @@ impl Login {
         Ok(next)
     }
 
+    pub(crate) async fn cancel(&self, route: &FetchRoute, code: &str) {
+        let mut pending = self.pending.lock().await;
+        if pending
+            .as_ref()
+            .is_some_and(|(started, device)| started == route && device.user_code == code)
+        {
+            *pending = None;
+        }
+    }
+
     pub(crate) async fn forget(&self, route: &FetchRoute) -> anyhow::Result<()> {
         let mut pending = self.pending.lock().await;
         if pending
