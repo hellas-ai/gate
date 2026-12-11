@@ -54,6 +54,86 @@ fn route(
     Ok((service.clone(), method.clone(), presentation))
 }
 
+/// If a retained, unsettled paid channel for this backend's provider already exists in the
+/// client's journal store, return its signed invocation policy without asking the provider
+/// to quote a new channel.
+async fn retained_paid_policy(
+    paid: &hellas_sdk::PaidBackend,
+) -> anyhow::Result<Option<hellas_rpc::protocol::invocation::InvocationPolicy>> {
+    use hellas_channel::work_store::{
+        ChannelStore, JournalError, SetupEnd, SetupStore, WorkStoreError, discover_setups,
+    };
+    use hellas_sdk::kernel::{Secp256k1Verifier, Side};
+
+    let root = paid.options.journal_root();
+    let network = paid.options.config.network();
+    let found = discover_setups(&root, network).await?;
+    ensure!(
+        found.unidentified.is_empty(),
+        "unidentified paid client journal in store"
+    );
+    let verifier = Secp256k1Verifier::new();
+    for entry in found
+        .setups
+        .into_iter()
+        .filter(|entry| entry.side == Side::A)
+    {
+        let store =
+            match SetupStore::open_existing(&root, network, entry.setup_id, Side::A, &verifier)
+                .await
+            {
+                Ok(store) => store,
+                Err(WorkStoreError::Journal(JournalError::Locked { .. })) => continue,
+                Err(error) => return Err(error.into()),
+            };
+        let state = store.into_state().await;
+        if matches!(
+            state.end(),
+            Some(SetupEnd::Aborted(_) | SetupEnd::Faulted(_))
+        ) {
+            continue;
+        }
+        let Some(descriptor) = state.close_descriptor() else {
+            continue;
+        };
+        let Some((_, signed)) = state.offer() else {
+            continue;
+        };
+        signed.check()?;
+        let address = hellas_sdk::client::ProviderAddress::of(&signed.offer().provider)?;
+        if address != paid.options.provider {
+            continue;
+        }
+        let unsettled = match state.origin() {
+            Some(origin) => match ChannelStore::open_existing(
+                &root,
+                descriptor.channel().clone(),
+                Side::A,
+                origin,
+                paid.options.content.clone(),
+                &verifier,
+            )
+            .await
+            {
+                // The daemon observer holds open only unsettled funded channels.
+                Err(WorkStoreError::Journal(JournalError::Locked { .. }))
+                | Err(WorkStoreError::Journal(JournalError::Missing { .. })) => true,
+                Ok(mut journal) => {
+                    let settled = journal.state().is_settled();
+                    journal.close().await?;
+                    !settled
+                }
+                Err(error) => return Err(error.into()),
+            },
+            None => true,
+        };
+        if unsettled {
+            return Ok(Some(signed.offer().policy.invocation_policy.clone()));
+        }
+    }
+    Ok(None)
+}
+
 pub struct Clients {
     directory: PathBuf,
 }
@@ -230,11 +310,27 @@ impl Clients {
         let active = backend
             .backend(&selected.id)
             .context("configured backend is unavailable")?;
-        let mut quoted = active.clone();
-        // The SDK bounds the quote with the paid client's own timeout.
-        quoted.quote(None).await?;
+        let routes = if let hellas_sdk::BackendState::Paid(paid) = &active.state
+            && let Some(policy) = retained_paid_policy(paid).await?
+        {
+            policy
+                .admissions
+                .into_iter()
+                .filter_map(|admission| match admission {
+                    hellas_rpc::protocol::invocation::Admission::Fetch { admission } => {
+                        Some(admission.route)
+                    }
+                    _ => None,
+                })
+                .collect()
+        } else {
+            let mut quoted = active.clone();
+            // The SDK bounds the quote with the paid client's own timeout.
+            quoted.quote(None).await?;
+            quoted.fetch_routes()
+        };
         ensure!(
-            quoted.fetch_routes().iter().any(|route| {
+            routes.iter().any(|route| {
                 matches!(route, hellas_rpc::protocol::invocation::fetch::FetchRoutePolicy::SealedRoute { service, method }
                     if *service == selected.service && *method == selected.method)
             }),
