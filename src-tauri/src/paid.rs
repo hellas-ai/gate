@@ -299,3 +299,33 @@ pub async fn configure_serve(
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn native_chain_client_feature_is_enabled_without_chain_tests() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let verifier = Arc::new(
+            hellas_chain::proof_verify::ProofVerifier::for_profile(
+                &profile(&ChainInput::Devnet).unwrap(),
+            )
+            .unwrap(),
+        );
+        let error = hellas_chain::client::RemoteLightClient::connect(
+            format!("ws://127.0.0.1:{port}"),
+            verifier,
+        )
+        .await
+        .err()
+        .expect("closed loopback port should refuse connection");
+        assert!(
+            !error.to_string().contains("wasm-client"),
+            "native Gate build compiled hellas-chain without the client feature: {error}"
+        );
+    }
+}
