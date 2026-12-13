@@ -59,6 +59,7 @@ pub fn view_document(document: &Document, revision: u64) -> anyhow::Result<Provi
                 })
                 .collect();
             Some(UpstreamView {
+                responses: !matches!(upstream, Upstream::Http { .. }),
                 service: service.clone(),
                 method: method.clone(),
                 hosts: allowed_hosts.clone(),
