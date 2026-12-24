@@ -72,6 +72,11 @@ History and browser state never store access or upstream secrets.
 
 ## Serve, contacts and Run
 
+**Upgrade both peers together before using shared access.** The provider and
+recipient must use compatible versions of the Hellas Work protocol. This
+release cannot exchange grant jobs with the previous version in either
+direction. If you roll back, roll back both peers.
+
 Bind the provider with owner approval, add exact upstream hosts and key scopes,
 and configure OpenAI Responses or HTTP(S) resources. OpenAI keys are restricted to
 its public Responses endpoint. Private addresses and private TLS roots
@@ -94,8 +99,7 @@ resources for a friend. Each share sets requests per day; a metered resource
 (Responses, or HTTP with accounting) also needs uncached and cached input
 tokens per day (cached input is prompt-cache hits, most of a coding agent's
 input). A share runs 1 to 16 jobs at once (default 8). An unverified job can
-use up to one context window of the account's vendor usage. The daily limit
-for unverified jobs is the share's concurrency or three, whichever is higher.
+use up to one context window of the account's vendor usage.
 Gate gives each account at least 16 jobs at once so a share's limit is never
 capped by its account.
 Invalid settings leave the previous configuration serving. One daemon serves

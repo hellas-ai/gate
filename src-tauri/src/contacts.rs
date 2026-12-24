@@ -585,8 +585,7 @@ pub async fn set_quota(
 }
 
 /// The most jobs at once Gate offers a share. Each job that fails without
-/// verified usage can cost the owner up to one context window, and Hellas
-/// allows at most max(N, 3) such jobs per grant per day. Gate-managed
+/// verified usage can cost the owner up to one context window. Gate-managed
 /// accounts run at least this many jobs, so a share's limit is never
 /// silently capped by its account.
 pub const MAX_SHARE_IN_FLIGHT: u16 = 16;
