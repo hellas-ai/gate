@@ -36,6 +36,7 @@ export const api = {
   resource: (expected: number, input: T.ResourceInput): Promise<T.ProviderView> => call("configure_resource", { expected, input }),
   setProvider: (enabled: boolean): Promise<T.AppStatus> => call("set_provider", { enabled }),
   contacts: (): Promise<T.ContactView[]> => call("list_contacts"),
+  previewEncodedContact: (encoded: string): Promise<[T.ContactInput, string]> => call("preview_encoded_contact", { encoded }),
   addContact: (input: T.ContactInput): Promise<T.ContactView> => call("add_contact", { input }),
   shares: (): Promise<T.ShareView[]> => call("list_shares"),
   share: (input: T.ShareInput): Promise<T.ShareView> => call("share_access", { input }),

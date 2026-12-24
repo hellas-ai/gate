@@ -100,6 +100,21 @@ pub fn validate(input: &ContactInput) -> anyhow::Result<()> {
     let _holder = crate::credentials::decode_node_key(&input.holder)?;
     Ok(())
 }
+pub fn preview_encoded(encoded: &str) -> anyhow::Result<(ContactInput, String)> {
+    ensure!(encoded.len() <= 8192, "Contact string is too large");
+    let contact = hellas_sdk::contact::Contact::decode(encoded)
+        .context("Paste a valid hellas-contact: string from the recipient")?;
+    let input = ContactInput {
+        card: STANDARD.encode(hellas_rpc::protocol::value::canonical_dag_cbor(
+            &contact.card,
+        )?),
+        holder: hex::encode(contact.holder.as_bytes()),
+        label: String::new(),
+        confirmed_holder: false,
+    };
+    Ok((input, contact.card.principal().fingerprint()))
+}
+
 pub fn add(directory: &Path, input: ContactInput) -> anyhow::Result<ContactView> {
     ensure!(
         input.confirmed_holder,
@@ -829,18 +844,25 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let contact = add(
-            a.path(),
-            ContactInput {
-                card: bob_status.identity.contact_card,
-                holder: bob_status.identity.node_key.clone(),
-                confirmed_holder: true,
-                label: "Bob local label".into(),
-            },
-        )
-        .unwrap();
         let local = alice.local().await.unwrap();
         let recipient = bob.local().await.unwrap();
+        let holder =
+            NodeKey::from_public_key(recipient.identity.node.node_key().public_key()).unwrap();
+        let encoded = hellas_sdk::contact::Contact {
+            card: recipient.identity.contact_card(b.path()).unwrap().unwrap(),
+            holder,
+        }
+        .encode()
+        .unwrap();
+        let (mut input, fingerprint) = preview_encoded(&format!("{encoded}\n")).unwrap();
+        assert_eq!(fingerprint, bob_status.identity.fingerprint);
+        assert_eq!(input.card, bob_status.identity.contact_card);
+        assert_eq!(input.holder, bob_status.identity.node_key);
+        assert!(alice.add_contact(input.clone()).await.is_err());
+        assert!(alice.contacts().await.unwrap().is_empty());
+        input.confirmed_holder = true;
+        input.label = "Bob local label".into();
+        let contact = alice.add_contact(input).await.unwrap();
         let input = ShareInput {
             request_id: hex::encode([25; 16]),
             contact: contact.id.clone(),
@@ -863,8 +885,6 @@ mod tests {
         assert!(import(a.path(), &local, &encoded).await.is_err());
         let received = import(b.path(), &recipient, &encoded).await.unwrap();
         assert_eq!(received.allowances.len(), 1);
-        let holder =
-            NodeKey::from_public_key(recipient.identity.node.node_key().public_key()).unwrap();
         let bundle = AccessBundle::decode(
             &STANDARD.decode(&encoded).unwrap(),
             &recipient.identity.public.owner,
