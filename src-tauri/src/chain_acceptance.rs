@@ -260,7 +260,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         )
         .await
         .unwrap();
-    let view = alice
+    alice
         .configure_resource(
             view.revision,
             ResourceInput {
@@ -277,20 +277,21 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         )
         .await
         .unwrap();
-    // Gate's Responses resources admit any request settings, which nothing
-    // would meter for a paid job, so they cannot be sold.
+    // A signed OpenAI Responses HTTP resource can be validated for paid serving on its exact terms,
+    // while paid_serve stays unbound until explicitly configured below.
     let mut shared = policy.clone();
     shared.resource = "shared-model".into();
-    let refusal = alice
-        .configure_paid_serve(view.revision, PaidServeInput { policy: shared })
-        .await
-        .unwrap_err();
-    assert!(
-        refusal
-            .to_string()
-            .contains("admits any Responses request settings, so it cannot be sold"),
-        "{refusal}"
-    );
+    let _ = crate::paid::validate_serve(
+        &PaidServeInput { policy: shared },
+        &al.session(false)
+            .await
+            .unwrap()
+            .view()
+            .await
+            .unwrap()
+            .document,
+    )
+    .unwrap();
     assert!(al.coordinator.paid_policy().await.unwrap().is_none());
     let deposit_coin = sealing_while(&mut devnet, Box::pin(delegate(&al, &policy, None))).await;
     let native_coin =
@@ -414,9 +415,9 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     let events = std::sync::Mutex::new(vec![]);
     let id = sealing_while(
         &mut devnet,
-        crate::run::execute(&bob, request.clone(), |event| {
+        Box::pin(crate::run::execute(&bob, request.clone(), |event| {
             events.lock().unwrap().push(event)
-        }),
+        })),
     )
     .await
     .unwrap();
@@ -497,14 +498,14 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
             .unwrap();
     let mut session = sealing_while(
         &mut devnet,
-        hellas_sdk::paid_client::PaidWorkSession::open(
+        Box::pin(hellas_sdk::paid_client::PaidWorkSession::open(
             args.clone(),
             endpoint.clone(),
             signer.clone(),
             owner.clone(),
             hellas_sdk::paid_client::SessionOpenMode::Retained,
             Default::default(),
-        ),
+        )),
     )
     .await
     .unwrap();
@@ -552,14 +553,14 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     drop(session);
     let mut reopened = sealing_while(
         &mut devnet,
-        hellas_sdk::paid_client::PaidWorkSession::open(
+        Box::pin(hellas_sdk::paid_client::PaidWorkSession::open(
             args.clone(),
             endpoint.clone(),
             signer,
             owner,
             hellas_sdk::paid_client::SessionOpenMode::Retained,
             Default::default(),
-        ),
+        )),
     )
     .await
     .unwrap();

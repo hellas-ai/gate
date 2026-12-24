@@ -10,7 +10,7 @@ repository.workspace = true
 [features]
 default = ["desktop"]
 chain-tests = ["hellas-chain/test-support"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:gtk", "dep:rfd", "dep:ts-rs"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:ts-rs"]
 
 [lib]
 path = "src/lib.rs"
@@ -21,15 +21,17 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [dependencies]
-hellas-webauthn = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b", features = ["der"] }
+hellas-webauthn = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", features = ["der"] }
 ciborium = "0.2"
 sha2 = "0.11"
-hellas-chain = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-authority = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-channel = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-executor = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b", default-features = false }
+hellas-admission = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-chain = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", features = ["client"] }
+hellas-authority = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-fetch = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-channel = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-executor = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
-hellas-providers = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
+hellas-providers = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
 anyhow = "1"
 async-trait = "0.1"
 getrandom = "0.4"
@@ -39,19 +41,19 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 zeroize = "1"
 base64 = "0.23"
 futures = "0.3"
-hellas-genesis = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-auth = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-adaptors = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-store = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-share = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-attestation = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b", features = ["apple-app-attest"] }
-hellas-gateway = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-private = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b" }
-hellas-rpc = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b", features = ["host-control", "fetch", "work"] }
-hellas-sdk = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b", default-features = false }
+hellas-genesis = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-auth = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-adaptors = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-store = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-share = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-attestation = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", features = ["apple-app-attest"] }
+hellas-gateway = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-private = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-rpc = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", features = ["host-control", "fetch", "work"] }
+hellas-sdk = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", default-features = false }
 # Hellas runs on the commonware runtime; its context is the one clock.
-commonware-runtime = { git = "https://github.com/georgewhewell/commonware-monorepo", rev = "de4349e164bdff3c7f763585852a8446318ed779" }
-hellas-wire = { git = "https://github.com/hellas-ai/hellas", rev = "1b7180457fa55546689f5be5742aebbddebef02b", features = ["unix"] }
+commonware-runtime = { git = "https://github.com/georgewhewell/commonware-monorepo", rev = "2f722aa24cdc8bead9083637b60e225a10082ca1" }
+hellas-wire = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", features = ["unix"] }
 # The same bundled SQLite that hellas's Work journals compile in; history.rs
 # drives it through the C API.
 libsqlite3-sys = { version = "0.37", features = ["bundled"] }
@@ -63,12 +65,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "net",
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["serde-compat"], optional = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-gtk = { version = "0.18", optional = true }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-rfd = { version = "0.15.4", default-features = false, optional = true }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }

@@ -100,40 +100,21 @@ pub fn validate(input: &ContactInput) -> anyhow::Result<()> {
     let _holder = crate::credentials::decode_node_key(&input.holder)?;
     Ok(())
 }
-fn decode_contact(encoded: &str) -> anyhow::Result<hellas_sdk::contact::Contact> {
+pub fn preview_encoded(encoded: &str) -> anyhow::Result<(ContactInput, String)> {
     ensure!(encoded.len() <= 8192, "Contact string is too large");
-    hellas_sdk::contact::Contact::decode(encoded)
-        .context("Paste a valid hellas-contact: string from the recipient")
-}
-
-pub fn preview_encoded(encoded: &str) -> anyhow::Result<ContactView> {
-    let contact = decode_contact(encoded)?;
-    Ok(view(Contact {
-        card: contact.card,
+    let contact = hellas_sdk::contact::Contact::decode(encoded)
+        .context("Paste a valid hellas-contact: string from the recipient")?;
+    let input = ContactInput {
+        card: STANDARD.encode(hellas_rpc::protocol::value::canonical_dag_cbor(
+            &contact.card,
+        )?),
+        holder: hex::encode(contact.holder.as_bytes()),
         label: String::new(),
-        devices: BTreeSet::from([contact.holder]),
-    }))
+        confirmed_holder: false,
+    };
+    Ok((input, contact.card.principal().fingerprint()))
 }
 
-pub fn add_encoded(
-    directory: &Path,
-    encoded: &str,
-    label: String,
-    confirmed_holder: bool,
-) -> anyhow::Result<ContactView> {
-    let contact = decode_contact(encoded)?;
-    add(
-        directory,
-        ContactInput {
-            card: STANDARD.encode(
-                hellas_authority::model::grant::records::encode_contact_card(&contact.card)?,
-            ),
-            holder: hex::encode(contact.holder.as_bytes()),
-            label,
-            confirmed_holder,
-        },
-    )
-}
 pub fn add(directory: &Path, input: ContactInput) -> anyhow::Result<ContactView> {
     ensure!(
         input.confirmed_holder,
@@ -341,26 +322,6 @@ pub async fn export(directory: &Path, local: &LocalNode, id: &str) -> anyhow::Re
         .issue
         .reconcile_session(&session, &local.vault)
         .await?;
-    encode_bundle(local, shared).await
-}
-
-pub async fn share_and_export(
-    directory: &Path,
-    local: &LocalNode,
-    input: ShareInput,
-) -> anyhow::Result<(ShareView, anyhow::Result<String>)> {
-    let session = local.session(true).await?;
-    let share = share_session(directory, local, input, &session).await?;
-    let bundle = async {
-        let shared = vault::read::<Shared>(&named(directory, "shares", &share.id)?)?
-            .context("share metadata missing")?;
-        encode_bundle(local, shared).await
-    }
-    .await;
-    Ok((share, bundle))
-}
-
-async fn encode_bundle(local: &LocalNode, shared: Shared) -> anyhow::Result<String> {
     let client = local.client(false).await?;
     let mut offers = Vec::new();
     for id in &shared.allowances {
@@ -392,33 +353,6 @@ async fn encode_bundle(local: &LocalNode, shared: Shared) -> anyhow::Result<Stri
     };
     Ok(STANDARD.encode(bundle.encode()?))
 }
-#[cfg(any(feature = "desktop", test))]
-pub(crate) fn write_access_file(path: &Path, encoded: &str) -> anyhow::Result<()> {
-    ensure!(
-        path.extension().and_then(|extension| extension.to_str()) == Some("access"),
-        "Choose a filename ending in .access."
-    );
-    let bytes = decode_access_file(encoded)?;
-    hellas_private::write_secret_file(path, ".access-writing", &bytes)
-        .context("Could not save a private device access file")
-}
-
-#[cfg(any(feature = "desktop", test))]
-pub(crate) fn decode_access_file(encoded: &str) -> anyhow::Result<zeroize::Zeroizing<Vec<u8>>> {
-    let limit = hellas_sdk::access_bundle::MAX_ACCESS_BUNDLE_BYTES;
-    ensure!(
-        encoded.len() <= limit.div_ceil(3) * 4,
-        "The access file is too large."
-    );
-    let bytes = zeroize::Zeroizing::new(
-        STANDARD
-            .decode(encoded)
-            .context("The access file is invalid")?,
-    );
-    ensure!(bytes.len() <= limit, "The access file is too large.");
-    Ok(bytes)
-}
-
 pub async fn import(
     directory: &Path,
     local: &LocalNode,
@@ -685,16 +619,21 @@ pub(crate) fn resource_grant(
         allowance.cached_input_tokens_per_day,
     );
     let (limits, quota) = match (metered, tokens) {
-        (true, (Some(uncached), Some(cached))) => (
-            vec![],
-            Some(hellas_share::MeteredQuota {
-                requests_per_day: requests,
-                input_tokens_per_day: NonZeroU64::new(uncached)
-                    .context("input tokens per day must be positive")?,
-                cached_input_tokens_per_day: NonZeroU64::new(cached)
-                    .context("cached input tokens per day must be positive")?,
-            }),
-        ),
+        (true, (Some(uncached), Some(cached))) => {
+            let uncached =
+                NonZeroU64::new(uncached).context("input tokens per day must be positive")?;
+            let cached =
+                NonZeroU64::new(cached).context("cached input tokens per day must be positive")?;
+            (
+                vec![],
+                Some(hellas_share::MeteredQuota {
+                    requests_per_day: requests,
+                    input_tokens_per_day: uncached,
+                    cached_input_tokens_per_day: cached,
+                    cache_write_tokens_per_day: uncached,
+                }),
+            )
+        }
         (true, _) => anyhow::bail!(
             "resource {} is metered: share it with requests, uncached input tokens and cached input tokens per day",
             allowance.resource
@@ -772,7 +711,7 @@ mod tests {
                 keys: vec![],
             },
         ] {
-            crate::provider_setup::change(&mut document, change).unwrap();
+            crate::provider_setup::change(&mut document, change, None).unwrap();
         }
         crate::provider_setup::resources(
             &mut document,
@@ -819,6 +758,7 @@ mod tests {
                 requests_per_day: 100.try_into().unwrap(),
                 input_tokens_per_day: 1_000.try_into().unwrap(),
                 cached_input_tokens_per_day: 10_000.try_into().unwrap(),
+                cache_write_tokens_per_day: 1_000.try_into().unwrap(),
             })
         );
         assert_eq!(chat.max_in_flight.get(), 9);
@@ -908,27 +848,21 @@ mod tests {
         let recipient = bob.local().await.unwrap();
         let holder =
             NodeKey::from_public_key(recipient.identity.node.node_key().public_key()).unwrap();
-        let contact_string = hellas_sdk::contact::Contact {
+        let encoded = hellas_sdk::contact::Contact {
             card: recipient.identity.contact_card(b.path()).unwrap().unwrap(),
             holder,
         }
         .encode()
         .unwrap();
-        let preview = preview_encoded(&contact_string).unwrap();
-        assert_eq!(preview.fingerprint, bob_status.identity.fingerprint);
-        assert_eq!(preview.devices, vec![bob_status.identity.node_key.clone()]);
+        let (mut input, fingerprint) = preview_encoded(&format!("{encoded}\n")).unwrap();
+        assert_eq!(fingerprint, bob_status.identity.fingerprint);
+        assert_eq!(input.card, bob_status.identity.contact_card);
+        assert_eq!(input.holder, bob_status.identity.node_key);
+        assert!(alice.add_contact(input.clone()).await.is_err());
         assert!(alice.contacts().await.unwrap().is_empty());
-        assert!(add_encoded(a.path(), &contact_string, String::new(), false).is_err());
-        let contact = alice
-            .add_encoded_contact(
-                &format!("{contact_string}\n"),
-                "Bob local label".into(),
-                true,
-            )
-            .await
-            .unwrap();
-        assert_eq!(contact.fingerprint, bob_status.identity.fingerprint);
-        assert_eq!(contact.devices, vec![bob_status.identity.node_key.clone()]);
+        input.confirmed_holder = true;
+        input.label = "Bob local label".into();
+        let contact = alice.add_contact(input).await.unwrap();
         let input = ShareInput {
             request_id: hex::encode([25; 16]),
             contact: contact.id.clone(),
@@ -943,17 +877,14 @@ mod tests {
             period: crate::period::Period::Week,
             label: "Only A".into(),
         };
-        let (first, bundle) = alice.share_and_export(input.clone()).await.unwrap();
-        let encoded = bundle.unwrap();
+        let first = share(a.path(), &local, input.clone()).await.unwrap();
         let again = share(a.path(), &local, input.clone()).await.unwrap();
         assert_eq!(first.credential, again.credential);
         assert_eq!(first.expires, again.expires);
-        let reconciled = export(a.path(), &local, &first.id).await.unwrap();
+        let encoded = export(a.path(), &local, &first.id).await.unwrap();
         assert!(import(a.path(), &local, &encoded).await.is_err());
         let received = import(b.path(), &recipient, &encoded).await.unwrap();
         assert_eq!(received.allowances.len(), 1);
-        let holder =
-            NodeKey::from_public_key(recipient.identity.node.node_key().public_key()).unwrap();
         let bundle = AccessBundle::decode(
             &STANDARD.decode(&encoded).unwrap(),
             &recipient.identity.public.owner,
@@ -961,27 +892,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(bundle.offers[0].offer().grant.policies[0].name, "a");
-        let reexported = AccessBundle::decode(
-            &STANDARD.decode(&reconciled).unwrap(),
-            &recipient.identity.public.owner,
-            &holder,
-        )
-        .unwrap();
-        // Offers can be re-signed at a different instant. The same grant and
-        // exact prepared credential must survive a separate reconciliation.
-        assert_eq!(reexported.authorization, bundle.authorization);
-        assert_eq!(reexported.credential.id(), bundle.credential.id());
-        assert!(reexported.credential.expose_secret() == bundle.credential.expose_secret());
-        let path = b.path().join("friend.access");
-        write_access_file(&path, &encoded).unwrap();
-        assert!(
-            AccessBundle::load(&path, &recipient.identity.public.owner, &holder)
-                .unwrap()
-                .encode()
-                .unwrap()
-                .as_slice()
-                == STANDARD.decode(&encoded).unwrap(),
-        );
         let shared = vault::read::<Shared>(&named(a.path(), "shares", &first.id).unwrap())
             .unwrap()
             .unwrap();

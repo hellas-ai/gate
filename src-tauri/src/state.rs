@@ -73,10 +73,6 @@ impl AppState {
         };
         Ok(state)
     }
-    pub fn existing_installation(&self) -> bool {
-        self.directory.join("installation.json").exists()
-    }
-
     /// First status request runs after the event loop starts, so native prompts
     /// can dispatch to the main queue. Failure is shown until an explicit retry.
     pub async fn open_existing(&self) -> anyhow::Result<()> {
@@ -368,23 +364,10 @@ impl AppState {
             &local.session(true).await?,
             expected,
             ProviderChange::Codex { service, method },
+            Some(&local.vault),
         )
         .await?;
         Ok(true)
-    }
-    pub async fn cancel_codex_login(
-        &self,
-        service: String,
-        method: String,
-        code: &str,
-    ) -> anyhow::Result<()> {
-        let _lock = self.operation.lock().await;
-        let local = self.local().await?;
-        local
-            .codex
-            .cancel(&hellas_sdk::FetchRoute::new(service, method), code)
-            .await;
-        Ok(())
     }
     pub async fn forget_codex_login(&self, service: String, method: String) -> anyhow::Result<()> {
         let _lock = self.operation.lock().await;
@@ -404,7 +387,7 @@ impl AppState {
         let _lock = self.operation.lock().await;
         let local = self.local().await?;
         let session = local.session(true).await?;
-        crate::provider_setup::configure(&session, expected, change).await
+        crate::provider_setup::configure(&session, expected, change, Some(&local.vault)).await
     }
     pub async fn provider_view(&self) -> anyhow::Result<ProviderView> {
         crate::provider_setup::view(self.local().await?.as_ref()).await
@@ -437,16 +420,6 @@ impl AppState {
         self.local().await?;
         crate::contacts::add(&self.directory, input)
     }
-    pub async fn add_encoded_contact(
-        &self,
-        encoded: &str,
-        label: String,
-        confirmed_holder: bool,
-    ) -> anyhow::Result<ContactView> {
-        let _lock = self.operation.lock().await;
-        self.local().await?;
-        crate::contacts::add_encoded(&self.directory, encoded, label, confirmed_holder)
-    }
     pub async fn shares(&self) -> anyhow::Result<Vec<ShareView>> {
         self.local().await?;
         crate::contacts::shares(&self.directory)
@@ -454,14 +427,6 @@ impl AppState {
     pub async fn share(&self, input: ShareInput) -> anyhow::Result<ShareView> {
         let _lock = self.operation.lock().await;
         crate::contacts::share(&self.directory, self.local().await?.as_ref(), input).await
-    }
-    pub async fn share_and_export(
-        &self,
-        input: ShareInput,
-    ) -> anyhow::Result<(ShareView, anyhow::Result<String>)> {
-        let _lock = self.operation.lock().await;
-        crate::contacts::share_and_export(&self.directory, self.local().await?.as_ref(), input)
-            .await
     }
     pub async fn export_access(&self, id: &str) -> anyhow::Result<String> {
         let _lock = self.operation.lock().await;

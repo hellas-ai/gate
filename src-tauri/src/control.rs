@@ -1,6 +1,7 @@
 //! Gate is a client of the same authenticated local socket/pipe as the CLI.
 use crate::{identity::Identity, vault::Vault};
 use anyhow::ensure;
+use hellas_admission::Revision;
 use hellas_auth::authority::*;
 use hellas_authority::node::{NodeCoordinator, SessionKey};
 use hellas_rpc::{pb::host::*, services::host_control::HostControlClientImpl};
@@ -79,13 +80,6 @@ impl LocalNode {
             // keeps every caller's future small enough for a thread's stack.
             let core = Box::pin(Core::restore(
                 hellas_sdk::daemon::Options {
-                    open_upstream: Some(Box::new({
-                        let codex = codex.clone();
-                        move |route, contract| {
-                            crate::codex::open(&codex, route, contract)
-                                .map_err(anyhow::Error::into_boxed_dyn_error)
-                        }
-                    })),
                     discovery: !cfg!(test),
                     endpoint: None,
                     remote_control: Default::default(),

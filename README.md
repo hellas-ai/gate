@@ -113,6 +113,11 @@ native vault. **Forget saved account** clears that route's tokens. A desired
 upstream selects the saved sign-in with `"subscription": "codex"` and empty hosts
 and keys.
 
+Existing subscription routes keep their saved execution contract. To enable
+namespaced tool calls for an existing route, finish device sign-in again on
+the same service and method. Issue a new share for the recipient and give them
+the new access bundle so their offer carries the updated contract.
+
 Import a signed ContactCard, compare its fingerprint independently and explicitly
 confirm the recipient's device node key. Shares select per-upstream allowances
 and retain their budget ancestry. AccessBundle v2 includes all selected offers

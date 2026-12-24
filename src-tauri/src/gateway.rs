@@ -33,11 +33,11 @@ fn http_route(route: &HttpRouteInput) -> anyhow::Result<hellas_gateway::HttpRout
         );
         None
     } else {
-        Some(hellas_rpc::HttpTls {
+        Some(hellas_fetch::HttpTls {
             roots: if route.tls_roots.is_empty() {
-                hellas_rpc::HttpTrustRoots::WebPki
+                hellas_fetch::HttpTrustRoots::WebPki
             } else {
-                hellas_rpc::HttpTrustRoots::Certificates {
+                hellas_fetch::HttpTrustRoots::Certificates {
                     der_base64: route.tls_roots.clone(),
                 }
             },
@@ -52,6 +52,7 @@ fn http_route(route: &HttpRouteInput) -> anyhow::Result<hellas_gateway::HttpRout
         headers: vec![],
         max_response_bytes: route.max_response_bytes,
         models: None,
+        operation: None,
     })
 }
 fn validate_presentation(http: bool, presentation: FetchPresentation) -> anyhow::Result<()> {
@@ -412,25 +413,55 @@ pub async fn configure(
                     service,
                     method,
                     presentation,
+                    policy,
                 } = selected.context("missing target")?;
                 document.backends.insert(id.clone(), backend);
                 document.routes.clear();
                 if presentation == FetchPresentation::Responses {
-                    document.routes.push(hellas_gateway::Route {
-                        backends: vec![id.clone()],
-                        presentation: hellas_gateway::Presentation::Responses {
+                    if let Some(policy) = &policy {
+                        document
+                            .routes
+                            .extend(hellas_sdk::offered_routes(policy, &id, None)?);
+                    } else {
+                        let fallback = hellas_gateway::HttpRoute {
+                            path: "/v1/responses".into(),
+                            method: "POST".into(),
+                            url: "https://api.openai.com/v1/responses".into(),
+                            tls: Some(hellas_fetch::HttpTls {
+                                roots: hellas_fetch::HttpTrustRoots::WebPki,
+                                spki_sha256: vec![],
+                            }),
+                            headers: vec![],
+                            max_response_bytes: hellas_fetch::http::MAX_HTTP_RESPONSE_BYTES,
+                            models: None,
+                            operation: None,
+                        };
+                        let target = hellas_gateway::HttpTarget {
                             service,
                             method,
-                            models: vec![],
-                            overrides: Default::default(),
-                        },
-                    });
+                            route: fallback.clone(),
+                            formats: vec![hellas_gateway::Format {
+                                seller: hellas_adaptors::seller::Seller {
+                                    dialect: hellas_fetch::dialect::Dialect::OpenaiResponses,
+                                    quirks: Default::default(),
+                                },
+                                route: fallback,
+                            }],
+                        };
+                        document.routes.push(hellas_gateway::Route {
+                            backends: vec![id.clone()],
+                            presentation: hellas_gateway::Presentation::Http {
+                                targets: [(id.clone(), target)].into(),
+                            },
+                        });
+                    }
                 } else {
                     for route in config.http_routes {
                         let target = hellas_gateway::HttpTarget {
                             service: service.clone(),
                             method: method.clone(),
                             route: http_route(&route)?,
+                            formats: vec![],
                         };
                         document.routes.push(hellas_gateway::Route {
                             backends: vec![id.clone()],
@@ -495,8 +526,8 @@ mod tests {
         input.tls_roots.clear();
         assert!(matches!(
             http_route(&input).unwrap().validate().unwrap().tls,
-            Some(hellas_rpc::HttpTls {
-                roots: hellas_rpc::HttpTrustRoots::WebPki,
+            Some(hellas_fetch::HttpTls {
+                roots: hellas_fetch::HttpTrustRoots::WebPki,
                 ..
             })
         ));

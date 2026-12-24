@@ -9,8 +9,6 @@ pub mod commands;
 pub mod contacts;
 pub mod control;
 pub mod credentials;
-#[cfg(feature = "desktop")]
-pub mod desktop_handoff;
 pub mod dto;
 pub mod error;
 pub mod gateway;

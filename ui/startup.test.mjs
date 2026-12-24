@@ -34,42 +34,6 @@ test("sharing metered HTTP resources submits both token quotas", async () => {
   ]);
 });
 
-test("a subscription upstream selects Responses and displays the current resource limits", async () => {
-  globalThis.window = { __TAURI__: { core: {} } };
-  const { resourceForm, resourceSummary } = await import("./src/resources.ts");
-  delete globalThis.window;
-  const provider = {
-    upstreams: [{ service: "codex", method: "responses", responses: true }],
-    defaultResponseLimits: { maxRequestBodyBytes: 8388608, maxOutputEvents: 32768 },
-    defaultMaxOutputTokens: 31744,
-  };
-  const resource = {
-    name: "coding", service: "codex", method: "responses",
-    resource: { kind: "openAi", model: "saved-model", maxOutputTokens: 32,
-      limits: { maxRequestBodyBytes: 1024, maxOutputEvents: 33 }, allowFeeBearingTools: false },
-  };
-  const html = resourceForm(provider);
-  assert.match(html, /codex \/ responses \(Responses\)/);
-  assert.match(html, /<option value="openAi" selected>/);
-  assert.match(html, /name="tokens" type="number" value="31744" min="1" max="31744"/);
-  assert.match(html, /name="bodyBytes" type="number" value="8388608" min="1" max="8388608"/);
-  assert.match(html, /name="feeBearingTools" type="checkbox"\s*>/);
-  assert.match(resourceForm(provider, resource), /name="tokens" type="number" value="32" min="1" max="32"/);
-  assert.match(resourceSummary(resource), /Model: saved-model/);
-});
-
-test("wire errors and approval timeouts have readable messages", async () => {
-  globalThis.window = { __TAURI__: { core: {} } };
-  const { errorMessage } = await import("./src/api.ts");
-  delete globalThis.window;
-  assert.equal(errorMessage("PermissionDenied: node control authentication or authorization failed"),
-    "The local node did not authorize this operation.");
-  assert.equal(errorMessage("Save resource: InvalidArgument: invalid node control request"),
-    "Gate could not apply these settings. Check the values and try again.");
-  assert.match(errorMessage("owner approval timed out; approve within 60 seconds"),
-    /^Owner approval timed out.*60 seconds/);
-});
-
 // Run the shipped bundle against the Tauri/DOM boundary needed for initial boot.
 test("a rejected first status call displays its cause on an existing error surface", async () => {
   const nodes = new Map();
@@ -77,9 +41,7 @@ test("a rejected first status call displays its cause on an existing error surfa
     html: "",
     set innerHTML(value) {
       this.html = value;
-      for (const id of ["error", "message"]) {
-        if (value.includes(`id="${id}"`)) nodes.set(`#${id}`, { textContent: "" });
-      }
+      if (value.includes('id="error"')) nodes.set("#error", { textContent: "" });
     },
     get innerHTML() { return this.html; },
     addEventListener() {},
@@ -99,9 +61,7 @@ test("a rejected first status call displays its cause on an existing error surfa
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
-        if (command === "startup_waits_for_keychain") return true;
         assert.equal(command, "get_status");
-        assert.match(nodes.get("#message").textContent, /^Waiting for Keychain access/);
         requests++;
         errorSurfacePrecededRequest = nodes.has("#error");
         throw { code: "unavailable", message: cause };
@@ -145,7 +105,6 @@ test("Gateway renders issued and pending keys with recovery actions", async () =
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
-        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return {
           identity: { initialized: true }, provider: { state: "stopped" }, gateway: { state: "stopped" },
         };
@@ -172,8 +131,8 @@ test("Gateway renders issued and pending keys with recovery actions", async () =
   assert.equal(nodes.get("#error")?.textContent, "");
 });
 
-test("Paid Serve publishes standing terms only after owner approval", async () => {
-  const nodes = new Map(), listeners = new Map(), dialogs = [], changes = [];
+async function openFormPage(view, values, invoke) {
+  const nodes = new Map(), listeners = new Map(), dialogs = [];
   const root = {
     set innerHTML(value) {
       for (const id of ["error", "content", "rail-status", "message"]) {
@@ -185,25 +144,18 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
     append(node) { nodes.set(`#${node.id}`, node); },
   };
   nodes.set("#app", root);
-  const values = {
-    network: "fixture", genesisDigest: "11".repeat(32), thresholdIdentity: "22".repeat(48),
-    validators: "ws://localhost:1", resource: "page",
-    fixedPrice: "10", pollMs: "50", maxObservationAgeMs: "30000", jobsPerChannel: "10",
-    providerDeposit: "1000", providerUnderstatementPenalty: "2", providerViolationPenalty: "10", providerMissedTurnPenalty: "4",
-    clientDeposit: "0", clientUnderstatementPenalty: "0", clientMissedTurnPenalty: "0", maxOpenOffers: "4", channelLifetimeBlocks: "2000",
-    redelegatePayout: "on", computeCreditLimit: "40", deliveryCreditLimit: "40",
-    admissionBlocks: "8", dispatchBlocks: "4", deliveryBlocks: "2", graceBlocks: "6", minResponseWaitMs: "7500",
-  };
   const context = vm.createContext({
     document: {
       querySelector(selector) { return nodes.get(selector) ?? null; },
       body: { append() {} },
       createElement(tag) {
         assert.equal(tag, "dialog");
-        return { querySelector() { return { textContent: "" }; }, showModal() { dialogs.push(this); },
+        return { summary: {}, querySelector() { return this.summary; }, showModal() { dialogs.push(this); },
           addEventListener(_name, handler) { this.close = handler; }, remove() {} };
       },
     },
+    HTMLButtonElement: class {},
+    crypto: { getRandomValues(value) { return value; } },
     FormData: class {
       get(name) { return values[name] ?? ""; }
       getAll() { return []; }
@@ -213,12 +165,10 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
       Channel: class {},
       async invoke(command, args) {
         if (command === "frontend_debug") return;
-        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return { identity: { initialized: true },
           provider: { state: "running" }, gateway: { state: "stopped" } };
         if (command === "provider_view") return { revision: 7, defaultResponseLimits: { maxRequestBodyBytes: 8388608, maxOutputEvents: 32768 }, defaultMaxOutputTokens: 31744, resources: [], upstreams: [] };
-        if (command === "configure_paid_serve") { changes.push(args); return {}; }
-        throw new Error(`unexpected command ${command}`);
+        return invoke(command, args);
       },
     } } },
     setInterval() { return 0; },
@@ -226,16 +176,93 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   const flush = () => new Promise(resolve => setImmediate(resolve));
   vm.runInContext(await readFile(new URL("../target/ui-dist/main.js", import.meta.url), "utf8"), context);
   await flush();
-  listeners.get("click")({ target: { closest() { return { dataset: { view: "serve" } }; } } });
+  listeners.get("click")({ target: { closest() { return { dataset: { view } }; } } });
   await flush();
+  async function submit(id) {
+    listeners.get("submit")({ target: { id }, preventDefault() {} });
+    await flush();
+  }
+  async function respond(answer) {
+    const dialog = dialogs.at(-1);
+    dialog.returnValue = answer;
+    dialog.close();
+    await flush();
+  }
+  return { nodes, dialogs, submit, respond };
+}
+
+test("Finish retries only while sign-in is pending", async () => {
+  let attempts = 0, starts = 0;
+  const pending = Promise.withResolvers();
+  const { nodes, dialogs, submit, respond } = await openFormPage("serve", { service: "codex", method: "responses" }, command => {
+    if (command === "begin_codex_login") return `one-time-code-${++starts}`;
+    assert.equal(command, "finish_codex_login");
+    if (++attempts === 1) return pending.promise;
+    throw new Error("route setup failed");
+  });
+  await submit("subscription-login");
+  await submit("subscription-finish");
+  await respond("approve");
+  await submit("subscription-login");
+  await submit("subscription-finish");
+  assert.equal(starts, 1);
+  assert.equal(dialogs.length, 1);
+  pending.resolve(false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(nodes.get("#content").innerHTML, /<form id="subscription-finish">.*one-time-code-1.*Finish sign-in/);
+  nodes.set("#subscription-finish", { remove() { nodes.delete("#subscription-finish"); } });
+  await submit("subscription-finish");
+  await respond("approve");
+  assert.equal(attempts, 2);
+  assert.equal(nodes.has("#subscription-finish"), false);
+  await submit("subscription-finish");
+  assert.equal(dialogs.length, 2);
+  assert.match(nodes.get("#message").textContent, /new code/);
+  assert.match(nodes.get("#error").textContent, /route setup failed/);
+  await submit("subscription-login");
+  assert.match(nodes.get("#content").innerHTML, /one-time-code-2/);
+});
+
+test("encoded contacts require confirmation of the previewed device", async () => {
+  const saved = [];
+  const { dialogs, submit, respond } = await openFormPage("contacts", { encoded: "hellas-contact:fixture", label: "Bob" }, (command, args) => {
+    if (["list_contacts", "list_shares", "list_access"].includes(command)) return [];
+    if (command === "preview_encoded_contact") return [{ card: "card", holder: "device-key", confirmedHolder: false, label: "" }, "person-fingerprint"];
+    assert.equal(command, "add_contact");
+    saved.push({ ...args.input });
+  });
+  await submit("contact");
+  assert.match(dialogs[0].summary.textContent, /person-fingerprint.*device-key/s);
+  await respond("cancel");
+  assert.equal(saved.length, 0);
+  await submit("contact");
+  await respond("approve");
+  assert.deepEqual(saved, [{ card: "card", holder: "device-key", confirmedHolder: true, label: "Bob" }]);
+});
+
+test("Paid Serve publishes standing terms only after owner approval", async () => {
+  const changes = [];
+  const values = {
+    network: "fixture", genesisDigest: "11".repeat(32), thresholdIdentity: "22".repeat(48),
+    validators: "ws://localhost:1", resource: "page",
+    fixedPrice: "10", pollMs: "50", maxObservationAgeMs: "30000", jobsPerChannel: "10",
+    providerDeposit: "1000", providerUnderstatementPenalty: "2", providerViolationPenalty: "10", providerMissedTurnPenalty: "4",
+    clientDeposit: "0", clientUnderstatementPenalty: "0", clientMissedTurnPenalty: "0", maxOpenOffers: "4", channelLifetimeBlocks: "2000",
+    redelegatePayout: "on", computeCreditLimit: "40", deliveryCreditLimit: "40",
+    admissionBlocks: "8", dispatchBlocks: "4", deliveryBlocks: "2", graceBlocks: "6", minResponseWaitMs: "7500",
+  };
+  const { nodes, dialogs, submit, respond } = await openFormPage("serve", values, (command, args) => {
+    assert.equal(command, "configure_paid_serve");
+    changes.push(args);
+    return {};
+  });
   assert.match(nodes.get("#content").innerHTML, /Provider collateral/);
   assert.doesNotMatch(nodes.get("#content").innerHTML, /id="provision"|name="routeBond"|name="stakeCoins"/);
-  const submit = () => listeners.get("submit")({ target: { id: "paid-serve" }, preventDefault() {} });
-  submit(); await flush();
+  await submit("paid-serve");
   assert.equal(changes.length, 0, "the policy cannot be submitted before review");
   assert.equal(dialogs.length, 1);
   assert.match(dialogs[0].innerHTML, /Continue to passkey/);
-  dialogs[0].returnValue = "approve"; dialogs[0].close(); await flush();
+  await respond("approve");
   assert.equal(changes.length, 1);
   assert.equal(changes[0].expected, 7);
   assert.equal(changes[0].input.policy.providerDeposit, 1000);
@@ -243,8 +270,8 @@ test("Paid Serve publishes standing terms only after owner approval", async () =
   assert.equal(changes[0].input.policy.redelegatePayout, true);
   assert.equal("routes" in changes[0].input, false);
   assert.equal("policySalt" in changes[0].input.policy, false);
-  submit(); await flush();
-  dialogs[1].returnValue = "cancel"; dialogs[1].close(); await flush();
+  await submit("paid-serve");
+  await respond("cancel");
   assert.equal(changes.length, 1, "cancelling owner approval must not publish");
   assert.equal(nodes.get("#error").textContent, "");
 });
@@ -280,7 +307,6 @@ test("setup defaults to native passkeys and never falls back after a cancelled p
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
-        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return { identity: { initialized: false, detail: "Set up Gate" },
           provider: { state: "stopped" }, gateway: { state: "stopped" }, boundAddresses: [] };
         calls.push(command);
@@ -343,7 +369,6 @@ test("contact card is created only after explicit approval and cancellation pres
       Channel: class {},
       async invoke(command) {
         if (command === "frontend_debug") return;
-        if (command === "startup_waits_for_keychain") return false;
         if (command === "get_status") return { identity: { initialized: true, contactCard: card },
           provider: { state: "running" }, gateway: { state: "stopped" }, boundAddresses: [] };
         calls.push(command);
