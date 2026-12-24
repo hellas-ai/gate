@@ -25,7 +25,7 @@ hellas-webauthn = { git = "https://github.com/hellas-ai/hellas", rev = "794ec262
 ciborium = "0.2"
 sha2 = "0.11"
 hellas-admission = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
-hellas-chain = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
+hellas-chain = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3", features = ["client"] }
 hellas-authority = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
 hellas-fetch = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
 hellas-channel = { git = "https://github.com/hellas-ai/hellas", rev = "794ec2623639146068af4918647a5ddad63855f3" }
