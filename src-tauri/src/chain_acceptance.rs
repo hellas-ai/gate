@@ -313,7 +313,8 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
         approved.policy,
         crate::paid::standing_policy(&policy, &al.core().watch().0.document).unwrap()
     );
-    let addresses = ast
+    let provider = alice.status().await.unwrap();
+    let addresses = provider
         .bound_addresses
         .iter()
         .filter_map(|s| s.parse::<std::net::SocketAddr>().ok())
@@ -323,7 +324,7 @@ async fn funded_setup(runtime: commonware_runtime::tokio::Context) -> FundedGate
     let mut pool = PaidPoolInput {
         id: "real".into(),
         providers: vec![PaidProviderInput {
-            provider: alice.status().await.unwrap().identity.provider_address,
+            provider: provider.identity.provider_address,
             addresses,
             assurance: RequiredAssurance::ProducerSigned,
             acceptance: Default::default(),

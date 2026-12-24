@@ -152,6 +152,10 @@ pub async fn list_contacts(state: State<'_, Arc<AppState>>) -> ApiResult<Vec<Con
     state.contacts().await.map_err(ApiError::internal)
 }
 #[tauri::command]
+pub fn preview_encoded_contact(encoded: String) -> ApiResult<(ContactInput, String)> {
+    crate::contacts::preview_encoded(&encoded).map_err(ApiError::internal)
+}
+#[tauri::command]
 pub async fn add_contact(
     state: State<'_, Arc<AppState>>,
     input: ContactInput,

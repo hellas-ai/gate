@@ -96,6 +96,7 @@ fn run(context: commonware_runtime::tokio::Context) {
             commands::run_request,
             commands::cancel_run,
             commands::list_contacts,
+            commands::preview_encoded_contact,
             commands::add_contact,
             commands::list_shares,
             commands::share_access,
