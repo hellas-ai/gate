@@ -103,10 +103,9 @@ async fn device_sign_in_refreshes_and_populates_vault_credentials() {
     assert_eq!(login.tokens(&route).await.unwrap().access_token, fresh);
     server.await.unwrap();
 
-    // Vault-backed HttpSecretStore credentials resolve without any secret_file on disk.
     let creds = credentials(&vault, &route.service, &route.method);
     assert_eq!(creds.len(), 2);
-    assert!(creds.iter().all(|c| c.source.secret_file.is_none()));
+    assert!(creds.iter().all(|c| c.source.secret_store.is_some()));
     assert_eq!(
         creds[0]
             .source
@@ -115,7 +114,8 @@ async fn device_sign_in_refreshes_and_populates_vault_credentials() {
             .unwrap()
             .resolve(&clock)
             .await
-            .unwrap(),
+            .unwrap()
+            .as_str(),
         format!("Bearer {fresh}")
     );
     assert_eq!(
@@ -126,7 +126,8 @@ async fn device_sign_in_refreshes_and_populates_vault_credentials() {
             .unwrap()
             .resolve(&clock)
             .await
-            .unwrap(),
+            .unwrap()
+            .as_str(),
         "account-1"
     );
 

@@ -251,6 +251,7 @@ pub fn change(
                     plain_http_hosts: vec![],
                     allow_private_addresses: false,
                     credentials,
+                    silence_timeout_seconds: None,
                     resource: None,
                 },
             )?;
@@ -267,6 +268,7 @@ pub fn change(
                     plain_http_hosts: vec![],
                     allow_private_addresses: false,
                     credentials,
+                    silence_timeout_seconds: None,
                     resource: None,
                 },
             )?;
@@ -294,6 +296,7 @@ pub fn change(
                     plain_http_hosts,
                     allow_private_addresses,
                     credentials,
+                    silence_timeout_seconds: None,
                     resource: None,
                 },
             )?;

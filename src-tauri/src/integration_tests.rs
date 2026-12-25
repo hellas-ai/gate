@@ -1936,92 +1936,103 @@ async fn provider_restart_publishes_configured_resource_without_runtime_catalogu
     alice.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn transport_port_persists_and_failed_bind_is_repaired_through_control() {
+#[test]
+fn transport_port_persists_and_failed_bind_is_repaired_through_control() {
+    use tokio::runtime::Runtime;
+
     let directory = tempfile::tempdir().unwrap();
     let secrets = tempfile::tempdir().unwrap();
     let vault = Vault::fixture(secrets.path());
-    let app = AppState::with_vault(directory.path(), vault.clone())
-        .await
-        .unwrap();
-    let original = app.initialize_software("Owner".into()).await.unwrap();
-    app.bind_provider(true).await.unwrap();
-    app.set_provider(true).await.unwrap();
-    let bound = app.status().await.unwrap().bound_addresses;
-    let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let busy = probe.local_addr().unwrap().port();
-    assert!(app.save_listen_port(Some(busy)).await.is_err());
-    let after_failed_bind = app.status().await.unwrap();
-    assert_eq!(after_failed_bind.listen_port, Some(0));
-    assert_eq!(after_failed_bind.provider.state, "running");
-    // Iroh can discover additional addresses while the original listener stays up.
-    assert!(
-        after_failed_bind
-            .bound_addresses
-            .iter()
-            .any(|address| bound.contains(address))
-    );
-    assert!(
-        app.local()
+
+    // Model a completed exit before each external bind. Dropping the runtime
+    // also joins blocking work queued during shutdown.
+    let (original, port) = Runtime::new().unwrap().block_on(async {
+        let app = AppState::with_vault(directory.path(), vault.clone())
             .await
-            .unwrap()
-            .session(false)
-            .await
-            .unwrap()
-            .status()
-            .await
-            .is_ok()
-    );
-    let available = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let port = available.local_addr().unwrap().port();
-    drop(available);
-    let saved = app.save_listen_port(Some(port)).await.unwrap();
-    assert_eq!(saved.listen_port, Some(port));
-    assert!(saved.bound_addresses.iter().any(|a| {
-        a.parse::<std::net::SocketAddr>()
-            .is_ok_and(|a| a.port() == port)
-    }));
-    app.shutdown().await.unwrap();
-    drop(app);
+            .unwrap();
+        let original = app.initialize_software("Owner".into()).await.unwrap();
+        app.bind_provider(true).await.unwrap();
+        app.set_provider(true).await.unwrap();
+        let bound = app.status().await.unwrap().bound_addresses;
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let busy = probe.local_addr().unwrap().port();
+        assert!(app.save_listen_port(Some(busy)).await.is_err());
+        let after_failed_bind = app.status().await.unwrap();
+        assert_eq!(after_failed_bind.listen_port, Some(0));
+        assert_eq!(after_failed_bind.provider.state, "running");
+        // Iroh can discover additional addresses while the original listener stays up.
+        assert!(
+            after_failed_bind
+                .bound_addresses
+                .iter()
+                .any(|address| bound.contains(address))
+        );
+        assert!(
+            app.local()
+                .await
+                .unwrap()
+                .session(false)
+                .await
+                .unwrap()
+                .status()
+                .await
+                .is_ok()
+        );
+        let available = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = available.local_addr().unwrap().port();
+        drop(available);
+        let saved = app.save_listen_port(Some(port)).await.unwrap();
+        assert_eq!(saved.listen_port, Some(port));
+        assert!(saved.bound_addresses.iter().any(|a| {
+            a.parse::<std::net::SocketAddr>()
+                .is_ok_and(|a| a.port() == port)
+        }));
+        app.shutdown().await.unwrap();
+        drop(app);
+        (original, port)
+    });
+
     // Simulate a race after saving. The failure remains correctable without
     // signing an offline generation recovery or replacing identity material.
     let held = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, port)).unwrap();
-    let reopened = AppState::with_vault(directory.path(), vault.clone())
-        .await
-        .unwrap();
-    let failed = reopened.status().await.unwrap();
-    assert!(failed.identity.initialized);
-    assert_eq!(failed.provider.state, "error");
-    assert!(!failed.provider.detail.is_empty());
-    assert!(failed.bound_addresses.is_empty());
-    assert!(
-        reopened
-            .local()
+    Runtime::new().unwrap().block_on(async {
+        let reopened = AppState::with_vault(directory.path(), vault.clone())
             .await
-            .unwrap()
-            .session(false)
-            .await
-            .unwrap()
-            .status()
-            .await
-            .is_ok()
-    );
-    drop(held);
-    let repaired = reopened.save_listen_port(Some(port)).await.unwrap();
-    assert_eq!(repaired.provider.state, "running");
-    assert!(repaired.provider.detail.is_empty());
-    assert!(repaired.identity.initialized);
-    assert_eq!(repaired.identity.principal, original.identity.principal);
-    assert_eq!(repaired.identity.generation, original.identity.generation);
-    assert_eq!(
-        repaired.identity.transport_id,
-        original.identity.transport_id
-    );
-    assert!(repaired.bound_addresses.iter().any(|a| {
-        a.parse::<std::net::SocketAddr>()
-            .is_ok_and(|a| a.is_ipv4() && a.port() == port)
-    }));
-    reopened.shutdown().await.unwrap();
+            .unwrap();
+        let failed = reopened.status().await.unwrap();
+        assert!(failed.identity.initialized);
+        assert_eq!(failed.provider.state, "error");
+        assert!(!failed.provider.detail.is_empty());
+        assert!(failed.bound_addresses.is_empty());
+        assert!(
+            reopened
+                .local()
+                .await
+                .unwrap()
+                .session(false)
+                .await
+                .unwrap()
+                .status()
+                .await
+                .is_ok()
+        );
+        drop(held);
+        let repaired = reopened.save_listen_port(Some(port)).await.unwrap();
+        assert_eq!(repaired.provider.state, "running");
+        assert!(repaired.provider.detail.is_empty());
+        assert!(repaired.identity.initialized);
+        assert_eq!(repaired.identity.principal, original.identity.principal);
+        assert_eq!(repaired.identity.generation, original.identity.generation);
+        assert_eq!(
+            repaired.identity.transport_id,
+            original.identity.transport_id
+        );
+        assert!(repaired.bound_addresses.iter().any(|a| {
+            a.parse::<std::net::SocketAddr>()
+                .is_ok_and(|a| a.is_ipv4() && a.port() == port)
+        }));
+        reopened.shutdown().await.unwrap();
+    });
     assert!(std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, port)).is_ok());
 }
 

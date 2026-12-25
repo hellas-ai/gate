@@ -35,25 +35,19 @@ replication and funded SDK channels remain real:
 nix develop -c make check-chain
 ```
 
-Linux can compile the Windows-specific code with the checked-in MinGW shell:
-
-```sh
-nix develop .#windows-cross -c cargo check --locked --workspace --all-targets --target x86_64-pc-windows-gnu
-```
-
-This is a compile check, not a Windows desktop runtime test. CI also builds a
-macOS ARM64 app. See [signing and provisioning](docs/SIGNING.md) for the signed
+CI checks Linux and builds and validates the macOS ARM64 app. Windows support
+is deferred. See [signing and provisioning](docs/SIGNING.md) for the signed
 application pipeline.
 
 ## Identity, control and custody
 
 First launch creates a system passkey on a signed, domain-associated macOS app.
 Setup then requests one owner assertion to initialize the node. Signing a contact card is a separate, explicit Settings action for when you want to share your identity; successful exports are saved and reused without another approval. Cancelling that action leaves the initialized node usable. Gateway listener access is provisioned only when you explicitly enable Gateway, using that operation's owner-approved session; mounting or reopening Gate never asks for listener approval.
-A separate development option explicitly selects a software identity on any
-platform. Native prompt errors never fall back to software. Interrupted setup
+A separate development option explicitly selects a software identity on Linux
+and macOS. Native prompt errors never fall back to software. Interrupted setup
 reuses the saved native credential when retried. Restart uses
 the same prepared app credential and pinned TLS certificate. Local Unix sockets
-and Windows pipes require a scoped credential and device proof; filesystem
+require a scoped credential and device proof. Filesystem
 ownership does not grant administration. Settings can issue device-bound CLI
 access after fresh owner approval. Offline owner recovery uses the installation's existing native or software
 owner authenticator, is explicit, advances
@@ -71,6 +65,11 @@ also remain in the private application data directory.
 History and browser state never store access or upstream secrets.
 
 ## Serve, contacts and Run
+
+**Upgrade both peers together before using shared access.** The provider and
+recipient must use compatible versions of the Hellas Work protocol. This
+release cannot exchange grant jobs with the previous version in either
+direction. If you roll back, roll back both peers.
 
 Bind the provider with owner approval, add exact upstream hosts and key scopes,
 and configure OpenAI Responses or HTTP(S) resources. OpenAI keys are restricted to
@@ -94,8 +93,7 @@ resources for a friend. Each share sets requests per day; a metered resource
 (Responses, or HTTP with accounting) also needs uncached and cached input
 tokens per day (cached input is prompt-cache hits, most of a coding agent's
 input). A share runs 1 to 16 jobs at once (default 8). An unverified job can
-use up to one context window of the account's vendor usage. The daily limit
-for unverified jobs is the share's concurrency or three, whichever is higher.
+use up to one context window of the account's vendor usage.
 Gate gives each account at least 16 jobs at once so a share's limit is never
 capped by its account.
 Invalid settings leave the previous configuration serving. One daemon serves
