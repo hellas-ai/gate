@@ -20,7 +20,7 @@ fn main() {
                 .unwrap_or_else(|_| "hellas_gate=info".into()),
         )
         .init();
-    let workers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let workers = std::thread::available_parallelism().unwrap_or(std::num::NonZeroUsize::MIN);
     // Hellas runs on the commonware runtime and takes its clock and timers
     // from a context of it. The root future runs on this (main) thread, which
     // the UI event loop needs; every other task runs on the runtime's workers.
@@ -97,6 +97,7 @@ fn run(context: commonware_runtime::tokio::Context) {
             commands::run_request,
             commands::cancel_run,
             commands::list_contacts,
+            commands::preview_encoded_contact,
             commands::add_contact,
             commands::list_shares,
             commands::share_access,

@@ -24,6 +24,11 @@ pub fn frontend_debug(event: FrontendEvent) {
     tracing::debug!(target: "hellas_gate::ui", ?event, "frontend event");
 }
 #[tauri::command]
+pub async fn get_status(state: State<'_, Arc<AppState>>) -> ApiResult<AppStatus> {
+    state.open_existing().await.map_err(ApiError::internal)?;
+    state.status().await.map_err(ApiError::internal)
+}
+#[tauri::command]
 pub fn install_command_line_tool(app: tauri::AppHandle) -> ApiResult<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -40,11 +45,6 @@ pub fn install_command_line_tool(app: tauri::AppHandle) -> ApiResult<std::path::
             "The bundled command-line tool is available on macOS",
         ))
     }
-}
-#[tauri::command]
-pub async fn get_status(state: State<'_, Arc<AppState>>) -> ApiResult<AppStatus> {
-    state.open_existing().await.map_err(ApiError::internal)?;
-    state.status().await.map_err(ApiError::internal)
 }
 #[tauri::command]
 pub async fn export_contact_card(state: State<'_, Arc<AppState>>) -> ApiResult<AppStatus> {
@@ -168,6 +168,10 @@ pub async fn configure_resource(
 #[tauri::command]
 pub async fn list_contacts(state: State<'_, Arc<AppState>>) -> ApiResult<Vec<ContactView>> {
     state.contacts().await.map_err(ApiError::internal)
+}
+#[tauri::command]
+pub fn preview_encoded_contact(encoded: String) -> ApiResult<(ContactInput, String)> {
+    crate::contacts::preview_encoded(&encoded).map_err(ApiError::internal)
 }
 #[tauri::command]
 pub async fn add_contact(

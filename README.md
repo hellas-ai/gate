@@ -35,39 +35,30 @@ replication and funded SDK channels remain real:
 nix develop -c make check-chain
 ```
 
-Linux can compile the Windows-specific code with the checked-in MinGW shell:
-
-```sh
-nix develop .#windows-cross -c cargo check --locked --workspace --all-targets --target x86_64-pc-windows-gnu
-```
-
-This is a compile check, not a Windows desktop runtime test. CI also builds a
-macOS ARM64 app. See [signing and provisioning](docs/SIGNING.md) for the signed
+CI checks Linux and builds and validates the macOS ARM64 app. Windows support
+is deferred. See [signing and provisioning](docs/SIGNING.md) for the signed
 application pipeline.
 
 ## Command-line tool on macOS
 
-In the bundled macOS app, open Settings and choose **Install command-line
-tool**. This links the included `hellas` binary at `~/.local/bin/hellas`. Add
-`~/.local/bin` to your shell's PATH to run it as `hellas`, or invoke the full
-path. If you move the app to another location, remove the old link before
-installing again.
+Copy Gate to Applications and open it there. In Settings, choose **Install
+command-line tool** to link `~/.local/bin/hellas` to the CLI inside Gate.
+Run `~/.local/bin/hellas --version` to see the bundled Hellas revision.
+Add `~/.local/bin` to your PATH to run it by name.
 
-The bundled binary runs the standard Hellas commands, including `hellas contact`
-and `hellas gateway`. With a provisioned profile, read Gate's node status using
-`hellas admin --profile PATH --control-socket SOCKET status`. The profile requires
-a pinned certificate and the device-bound credential that Gate can issue from
-**CLI device access**. Use the Gate app for changes that require its system passkey.
+The installer preserves existing commands and requires real directories for
+`~/.local` and `~/.local/bin`. If you move Gate, remove only the link to the
+old copy before reinstalling. Linking the CLI grants no administrative access.
 
 ## Identity, control and custody
 
 First launch creates a system passkey on a signed, domain-associated macOS app.
 Setup then requests one owner assertion to initialize the node. Signing a contact card is a separate, explicit Settings action for when you want to share your identity; successful exports are saved and reused without another approval. Cancelling that action leaves the initialized node usable. Gateway listener access is provisioned only when you explicitly enable Gateway, using that operation's owner-approved session; mounting or reopening Gate never asks for listener approval.
-A separate development option explicitly selects a software identity on any
-platform. Native prompt errors never fall back to software. Interrupted setup
+A separate development option explicitly selects a software identity on Linux
+and macOS. Native prompt errors never fall back to software. Interrupted setup
 reuses the saved native credential when retried. Restart uses
 the same prepared app credential and pinned TLS certificate. Local Unix sockets
-and Windows pipes require a scoped credential and device proof; filesystem
+require a scoped credential and device proof. Filesystem
 ownership does not grant administration. Settings can issue device-bound CLI
 access after fresh owner approval. Offline owner recovery uses the installation's existing native or software
 owner authenticator, is explicit, advances
@@ -85,6 +76,11 @@ also remain in the private application data directory.
 History and browser state never store access or upstream secrets.
 
 ## Serve, contacts and Run
+
+**Upgrade both peers together before using shared access.** The provider and
+recipient must use compatible versions of the Hellas Work protocol. This
+release cannot exchange grant jobs with the previous version in either
+direction. If you roll back, roll back both peers.
 
 Bind the provider with owner approval, add exact upstream hosts and key scopes,
 and configure OpenAI Responses or HTTP(S) resources. OpenAI keys are restricted to
@@ -108,8 +104,7 @@ resources for a friend. Each share sets requests per day; a metered resource
 (Responses, or HTTP with accounting) also needs uncached and cached input
 tokens per day (cached input is prompt-cache hits, most of a coding agent's
 input). A share runs 1 to 16 jobs at once (default 8). An unverified job can
-use up to one context window of the account's vendor usage. The daily limit
-for unverified jobs is the share's concurrency or three, whichever is higher.
+use up to one context window of the account's vendor usage.
 Gate gives each account at least 16 jobs at once so a share's limit is never
 capped by its account.
 Invalid settings leave the previous configuration serving. One daemon serves
@@ -126,6 +121,11 @@ not take fail the job. Gate keeps the account and its rotating tokens in the
 native vault. **Forget saved account** clears that route's tokens. A desired
 upstream selects the saved sign-in with `"subscription": "codex"` and empty hosts
 and keys.
+
+Existing subscription routes keep their saved execution contract. To enable
+namespaced tool calls for an existing route, finish device sign-in again on
+the same service and method. Issue a new share for the recipient and give them
+the new access bundle so their offer carries the updated contract.
 
 Import a signed ContactCard, compare its fingerprint independently and explicitly
 confirm the recipient's device node key. Shares select per-upstream allowances

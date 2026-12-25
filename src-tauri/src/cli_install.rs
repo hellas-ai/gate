@@ -18,7 +18,8 @@ pub(crate) fn install(app_executable: &Path, home: &Path) -> anyhow::Result<Path
         .parent()
         .context("Gate executable has no app bundle")?;
     ensure!(
-        macos.ends_with("MacOS")
+        app_executable.is_absolute()
+            && macos.ends_with("MacOS")
             && contents.ends_with("Contents")
             && bundle.extension().is_some_and(|ext| ext == "app"),
         "Install the command-line tool from a bundled Hellas Gate app"
@@ -34,8 +35,21 @@ pub(crate) fn install(app_executable: &Path, home: &Path) -> anyhow::Result<Path
         home.is_absolute(),
         "Gate could not determine your home directory"
     );
-    let bin = home.join(".local/bin");
-    fs::create_dir_all(&bin).with_context(|| format!("Cannot create {}", bin.display()))?;
+    let local = home.join(".local");
+    let bin = local.join("bin");
+    for dir in [&local, &bin] {
+        match fs::create_dir(dir) {
+            Ok(()) => (),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => ensure!(
+                fs::symlink_metadata(dir)?.is_dir(),
+                "{} must be a directory, not a symlink or file",
+                dir.display()
+            ),
+            Err(error) => {
+                return Err(error).with_context(|| format!("Cannot create {}", dir.display()));
+            }
+        }
+    }
     let link = bin.join("hellas");
     match symlink(&cli, &link) {
         Ok(()) => (),
@@ -65,6 +79,7 @@ mod tests {
         let app = macos.join("hellas-gate");
         let cli = macos.join("hellas");
         let home = temporary.path().join("home");
+        fs::create_dir(&home).unwrap();
         assert!(install(&app, &home).is_err());
         fs::write(&cli, []).unwrap();
         assert!(install(&app, &home).is_err());
@@ -86,16 +101,45 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_paths_and_redirected_install_directories() {
+        let temporary = tempfile::tempdir().unwrap();
+        let home = temporary.path();
+        let macos = home.join("Gate.app/Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        let app = macos.join("hellas-gate");
+        let cli = macos.join("hellas");
+        fs::write(&app, []).unwrap();
+        fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
+        symlink(&app, &cli).unwrap();
+        assert!(install(&app, home).is_err());
+        fs::remove_file(&cli).unwrap();
+        fs::copy(&app, &cli).unwrap();
+        assert!(install(&app, Path::new("relative")).is_err());
+        assert!(install(&home.join("hellas-gate"), home).is_err());
+        assert!(!home.join(".local").exists());
+
+        let other = home.join("other");
+        fs::create_dir(&other).unwrap();
+        let local = home.join(".local");
+        symlink(&other, &local).unwrap();
+        assert!(install(&app, home).is_err());
+        fs::remove_file(&local).unwrap();
+        fs::create_dir(&local).unwrap();
+        symlink(&other, local.join("bin")).unwrap();
+        assert!(install(&app, home).is_err());
+        assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+    }
+
+    #[test]
+    #[ignore = "requires a packaged Gate app"]
     fn packaged_cli_installs_and_runs() {
-        let Some(executable) = std::env::var_os("GATE_PACKAGED_EXECUTABLE") else {
-            return;
-        };
-        let executable = PathBuf::from(executable);
+        let executable = PathBuf::from(std::env::var_os("GATE_PACKAGED_EXECUTABLE").unwrap());
         assert!(executable.is_file());
         let home = tempfile::tempdir().unwrap();
         let link = install(&executable, home.path()).unwrap();
         assert_eq!(link, home.path().join(".local/bin/hellas"));
         let output = std::process::Command::new(link)
+            .env("HOME", home.path())
             .arg("--help")
             .output()
             .unwrap();

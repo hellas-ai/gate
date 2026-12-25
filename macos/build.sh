@@ -9,12 +9,11 @@ case "$target" in
 esac
 
 # Build the actual Hellas CLI at the same revision as Gate's control SDK.
-pin=$(sed -nE 's|^hellas-sdk = \{ git = "(https://github.com/hellas-ai/hellas)", rev = "([0-9a-f]{40})".*|\1 \2|p' src-tauri/Cargo.toml)
-read -r repository revision <<< "$pin"
-test -n "$revision"
+revision=$(python3 -c 'import tomllib; print(tomllib.load(open("src-tauri/Cargo.toml", "rb"))["dependencies"]["hellas-sdk"]["rev"])')
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
 cli_root="$PWD/target/bundled-cli/$revision/$target"
-cargo install --git "$repository" --rev "$revision" --locked --target "$target" \
-  --root "$cli_root" --bin hellas hellas-cli
+GIT_REV="$revision" cargo install --git https://github.com/hellas-ai/hellas --rev "$revision" --locked --target "$target" \
+  --root "$cli_root" --bin hellas --force hellas-cli
 cp "$cli_root/bin/hellas" "$cli_root/bin/hellas-$target"
 
 # Supply the external binary only for bundle builds. cargo test and

@@ -2,35 +2,76 @@
 use anyhow::Context;
 use hellas_private::SecretStore;
 use serde::{Serialize, de::DeserializeOwned};
+#[cfg(test)]
+use std::path::PathBuf;
 use std::{path::Path, sync::Arc};
 use zeroize::Zeroizing;
 
 #[derive(Clone)]
-pub struct Vault(Arc<SecretStore>);
+enum VaultBackend {
+    Native {
+        service: String,
+    },
+    #[cfg(test)]
+    HeadlessFiles {
+        directory: PathBuf,
+        service: String,
+    },
+}
+
+#[derive(Clone)]
+pub struct Vault {
+    store: Arc<SecretStore>,
+    backend: VaultBackend,
+}
 impl Vault {
     pub fn native(directory: &Path) -> anyhow::Result<Self> {
         let namespace = hellas_auth::Digest::hash(directory.as_os_str().as_encoded_bytes());
-        Ok(Self(Arc::new(SecretStore::native(format!(
-            "hellas-gate-{}",
-            &hex::encode(namespace.as_bytes())[..24]
-        ))?)))
+        let service = format!("hellas-gate-{}", &hex::encode(namespace.as_bytes())[..24]);
+        Ok(Self {
+            store: Arc::new(SecretStore::native(service.clone())?),
+            backend: VaultBackend::Native { service },
+        })
     }
     #[cfg(test)]
     pub fn fixture(directory: &Path) -> Self {
         hellas_private::restrict_directory(directory).unwrap();
-        Self(Arc::new(
-            SecretStore::headless_files(directory.to_owned(), "gate-test").unwrap(),
-        ))
+        let service = "gate-test".to_owned();
+        Self {
+            store: Arc::new(
+                SecretStore::headless_files(directory.to_owned(), service.clone()).unwrap(),
+            ),
+            backend: VaultBackend::HeadlessFiles {
+                directory: directory.to_owned(),
+                service,
+            },
+        }
+    }
+    pub fn http_secret_store(&self, key: &str) -> hellas_providers::HttpSecretStore {
+        match &self.backend {
+            VaultBackend::Native { service } => hellas_providers::HttpSecretStore::Native {
+                service: service.clone(),
+                key: key.to_owned(),
+            },
+            #[cfg(test)]
+            VaultBackend::HeadlessFiles { directory, service } => {
+                hellas_providers::HttpSecretStore::HeadlessFiles {
+                    directory: directory.clone(),
+                    service: service.clone(),
+                    key: key.to_owned(),
+                }
+            }
+        }
     }
     pub fn blocking_get(&self, key: &str) -> anyhow::Result<Option<Zeroizing<Vec<u8>>>> {
-        Ok(tokio::task::block_in_place(|| self.0.get(key))?)
+        Ok(tokio::task::block_in_place(|| self.store.get(key))?)
     }
     pub fn blocking_set(&self, key: &str, value: &[u8]) -> anyhow::Result<()> {
-        tokio::task::block_in_place(|| self.0.set(key, value))?;
+        tokio::task::block_in_place(|| self.store.set(key, value))?;
         Ok(())
     }
     pub async fn get(&self, key: &str) -> anyhow::Result<Option<Zeroizing<Vec<u8>>>> {
-        let store = self.0.clone();
+        let store = self.store.clone();
         let key = key.to_owned();
         Ok(tokio::task::spawn_blocking(move || store.get(&key)).await??)
     }
@@ -40,14 +81,14 @@ impl Vault {
             .context("required vault entry missing; owner-approved recovery is required")
     }
     pub async fn set(&self, key: &str, value: &[u8]) -> anyhow::Result<()> {
-        let store = self.0.clone();
+        let store = self.store.clone();
         let key = key.to_owned();
         let value = Zeroizing::new(value.to_vec());
         tokio::task::spawn_blocking(move || store.set(&key, &value)).await??;
         Ok(())
     }
     pub async fn delete(&self, key: &str) -> anyhow::Result<()> {
-        let store = self.0.clone();
+        let store = self.store.clone();
         let key = key.to_owned();
         tokio::task::spawn_blocking(move || store.delete(&key)).await??;
         Ok(())

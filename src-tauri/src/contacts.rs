@@ -100,6 +100,21 @@ pub fn validate(input: &ContactInput) -> anyhow::Result<()> {
     let _holder = crate::credentials::decode_node_key(&input.holder)?;
     Ok(())
 }
+pub fn preview_encoded(encoded: &str) -> anyhow::Result<(ContactInput, String)> {
+    ensure!(encoded.len() <= 8192, "Contact string is too large");
+    let contact = hellas_sdk::contact::Contact::decode(encoded)
+        .context("Paste a valid hellas-contact: string from the recipient")?;
+    let input = ContactInput {
+        card: STANDARD.encode(hellas_rpc::protocol::value::canonical_dag_cbor(
+            &contact.card,
+        )?),
+        holder: hex::encode(contact.holder.as_bytes()),
+        label: String::new(),
+        confirmed_holder: false,
+    };
+    Ok((input, contact.card.principal().fingerprint()))
+}
+
 pub fn add(directory: &Path, input: ContactInput) -> anyhow::Result<ContactView> {
     ensure!(
         input.confirmed_holder,
@@ -570,8 +585,7 @@ pub async fn set_quota(
 }
 
 /// The most jobs at once Gate offers a share. Each job that fails without
-/// verified usage can cost the owner up to one context window, and Hellas
-/// allows at most max(N, 3) such jobs per grant per day. Gate-managed
+/// verified usage can cost the owner up to one context window. Gate-managed
 /// accounts run at least this many jobs, so a share's limit is never
 /// silently capped by its account.
 pub const MAX_SHARE_IN_FLIGHT: u16 = 16;
@@ -604,16 +618,21 @@ pub(crate) fn resource_grant(
         allowance.cached_input_tokens_per_day,
     );
     let (limits, quota) = match (metered, tokens) {
-        (true, (Some(uncached), Some(cached))) => (
-            vec![],
-            Some(hellas_share::MeteredQuota {
-                requests_per_day: requests,
-                input_tokens_per_day: NonZeroU64::new(uncached)
-                    .context("input tokens per day must be positive")?,
-                cached_input_tokens_per_day: NonZeroU64::new(cached)
-                    .context("cached input tokens per day must be positive")?,
-            }),
-        ),
+        (true, (Some(uncached), Some(cached))) => {
+            let uncached =
+                NonZeroU64::new(uncached).context("input tokens per day must be positive")?;
+            let cached =
+                NonZeroU64::new(cached).context("cached input tokens per day must be positive")?;
+            (
+                vec![],
+                Some(hellas_share::MeteredQuota {
+                    requests_per_day: requests,
+                    input_tokens_per_day: uncached,
+                    cached_input_tokens_per_day: cached,
+                    cache_write_tokens_per_day: uncached,
+                }),
+            )
+        }
         (true, _) => anyhow::bail!(
             "resource {} is metered: share it with requests, uncached input tokens and cached input tokens per day",
             allowance.resource
@@ -691,7 +710,7 @@ mod tests {
                 keys: vec![],
             },
         ] {
-            crate::provider_setup::change(&mut document, change).unwrap();
+            crate::provider_setup::change(&mut document, change, None).unwrap();
         }
         crate::provider_setup::resources(
             &mut document,
@@ -738,6 +757,7 @@ mod tests {
                 requests_per_day: 100.try_into().unwrap(),
                 input_tokens_per_day: 1_000.try_into().unwrap(),
                 cached_input_tokens_per_day: 10_000.try_into().unwrap(),
+                cache_write_tokens_per_day: 1_000.try_into().unwrap(),
             })
         );
         assert_eq!(chat.max_in_flight.get(), 9);
@@ -823,18 +843,25 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let contact = add(
-            a.path(),
-            ContactInput {
-                card: bob_status.identity.contact_card,
-                holder: bob_status.identity.node_key.clone(),
-                confirmed_holder: true,
-                label: "Bob local label".into(),
-            },
-        )
-        .unwrap();
         let local = alice.local().await.unwrap();
         let recipient = bob.local().await.unwrap();
+        let holder =
+            NodeKey::from_public_key(recipient.identity.node.node_key().public_key()).unwrap();
+        let encoded = hellas_sdk::contact::Contact {
+            card: recipient.identity.contact_card(b.path()).unwrap().unwrap(),
+            holder,
+        }
+        .encode()
+        .unwrap();
+        let (mut input, fingerprint) = preview_encoded(&format!("{encoded}\n")).unwrap();
+        assert_eq!(fingerprint, bob_status.identity.fingerprint);
+        assert_eq!(input.card, bob_status.identity.contact_card);
+        assert_eq!(input.holder, bob_status.identity.node_key);
+        assert!(alice.add_contact(input.clone()).await.is_err());
+        assert!(alice.contacts().await.unwrap().is_empty());
+        input.confirmed_holder = true;
+        input.label = "Bob local label".into();
+        let contact = alice.add_contact(input).await.unwrap();
         let input = ShareInput {
             request_id: hex::encode([25; 16]),
             contact: contact.id.clone(),
@@ -857,8 +884,6 @@ mod tests {
         assert!(import(a.path(), &local, &encoded).await.is_err());
         let received = import(b.path(), &recipient, &encoded).await.unwrap();
         assert_eq!(received.allowances.len(), 1);
-        let holder =
-            NodeKey::from_public_key(recipient.identity.node.node_key().public_key()).unwrap();
         let bundle = AccessBundle::decode(
             &STANDARD.decode(&encoded).unwrap(),
             &recipient.identity.public.owner,
