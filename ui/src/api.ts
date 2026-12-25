@@ -21,6 +21,7 @@ export const api = {
   setQuota: (input:T.QuotaInput):Promise<void> => call("set_quota",{input}),
   status: (): Promise<T.AppStatus> => call("get_status"),
   exportContactCard: (): Promise<T.AppStatus> => call("export_contact_card"),
+  installCommandLineTool: (): Promise<string> => call("install_command_line_tool"),
   initializeNative: (name: string): Promise<T.AppStatus> => call("initialize_native", { name }),
   initializeSoftware: (name: string): Promise<T.AppStatus> => call("initialize_software", { name }),
   recoverOwner: (): Promise<T.AppStatus> => call("recover_owner"),

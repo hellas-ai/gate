@@ -39,6 +39,17 @@ CI checks Linux and builds and validates the macOS ARM64 app. Windows support
 is deferred. See [signing and provisioning](docs/SIGNING.md) for the signed
 application pipeline.
 
+## Command-line tool on macOS
+
+Copy Gate to Applications and open it there. In Settings, choose **Install
+command-line tool** to link `~/.local/bin/hellas` to the CLI inside Gate.
+Run `~/.local/bin/hellas --version` to see the bundled Hellas revision.
+Add `~/.local/bin` to your PATH to run it by name.
+
+The installer preserves existing commands and requires real directories for
+`~/.local` and `~/.local/bin`. If you move Gate, remove only the link to the
+old copy before reinstalling. Linking the CLI grants no administrative access.
+
 ## Identity, control and custody
 
 First launch creates a system passkey on a signed, domain-associated macOS app.

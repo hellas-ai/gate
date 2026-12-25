@@ -85,6 +85,10 @@ fi
 test -n "$identity"
 
 cp "$profile" "$contents/embedded.provisionprofile"
+# Sign the CLI separately so only the app receives the passkey entitlements.
+test ! -L "$contents/MacOS/hellas"
+test -x "$contents/MacOS/hellas"
+codesign --force --options runtime --timestamp --sign "$identity" "$contents/MacOS/hellas"
 codesign --force --options runtime --timestamp --entitlements "$entitlements" \
     --sign "$identity" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"

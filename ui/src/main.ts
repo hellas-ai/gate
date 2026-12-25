@@ -20,7 +20,14 @@ async function render():Promise<void>{
   root.innerHTML=`<div class="shell"><aside><div class="brand"><span class="mark">Η</span><div>Hellas<small>Gate</small></div></div><nav>${(["run","serve","contacts","gateway","history","settings"] as View[]).map(v=>`<button data-view="${v}" ${!initialized&&v!=="settings"&&v!=="history"?"disabled":""}>${v[0]?.toUpperCase()}${v.slice(1)}</button>`).join("")}</nav><p id="rail-status">Serve ${e(status.provider.state)} · Gateway ${e(status.gateway.state)}</p></aside><main><p id="error" role="alert"></p><p id="message" role="status"></p><div id="content"></div></main></div>`;
   const content=document.querySelector("#content");if(!content)return;
   switch(view){
-    case "settings":content.innerHTML=settings();break;
+    case "settings":{
+      const i=status.identity;
+      const showCLI=globalThis.navigator?.platform.startsWith("Mac") && (initialized || (!i.journalError && !i.recoveryAvailable));
+      content.innerHTML=settings()+(showCLI
+        ? '<h2>Command-line tool</h2><p>If running from a disk image, copy Gate to Applications and reopen it there first. The link at <code>~/.local/bin/hellas</code> points to this app. Add <code>~/.local/bin</code> to your PATH to run <code>hellas</code> by name.</p><button data-action="install-cli">Install command-line tool</button>'
+        : "");
+      break;
+    }
     case "history":content.innerHTML=historyView(await api.history());break;
     case "serve":provider=await api.provider();content.innerHTML=serve();break;
     case "contacts":provider=await api.provider();content.innerHTML=contactsView(await api.contacts(),await api.shares(),await api.accesses());break;
@@ -88,6 +95,15 @@ async function action(button:HTMLButtonElement):Promise<void>{
     const input=await api.paidProvider(id,text(data,"provider"));
     loadedPaidProvider={id,input};
     await render();return;
+  }
+  if(action==="install-cli"){
+    if(button.disabled)return;
+    button.disabled=true;
+    message("");
+    const alert=document.querySelector("#error");if(alert)alert.textContent="";
+    try{message(`Command-line tool installed at ${await api.installCommandLineTool()}.`);}
+    finally{button.disabled=false;}
+    return;
   }
   if(action==="export-contact-card"){if(button.disabled)return;button.disabled=true;try{if(!await approve("Sign a contact card containing your identity and display name for sharing. This grants no access."))return;button.textContent="Waiting for owner approval…";await api.exportContactCard();}finally{button.disabled=false;button.textContent="Create contact card";}}
   else if(action==="retry-open")await api.retryOpen();

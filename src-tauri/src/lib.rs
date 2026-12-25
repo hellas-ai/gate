@@ -2,6 +2,8 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 pub mod apple;
 pub mod apply;
+#[cfg(any(all(feature = "desktop", target_os = "macos"), all(test, unix)))]
+mod cli_install;
 pub mod clients;
 mod codex;
 #[cfg(feature = "desktop")]

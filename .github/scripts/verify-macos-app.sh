@@ -29,6 +29,10 @@ echo "Linked macOS SDK: ${sdk:-missing}"
 sdk_major=${sdk%%.*}
 (( sdk_major >= 27 )) || { echo "error: macOS SDK >= 27 required for App Attest CDhash, got $sdk" >&2; exit 1; }
 
+cli="$app/Contents/MacOS/hellas"
+[[ -f "$cli" && ! -L "$cli" && -x "$cli" ]]
+[[ "$(/usr/bin/lipo -archs "$cli")" == arm64 ]]
+/usr/bin/codesign --verify --strict --verbose=2 "$cli"
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
 
 if [[ "$attested" == true ]]; then
@@ -61,6 +65,25 @@ if [[ "$notarized" == true ]]; then
   printf '%s\n' "$details" | grep -q '^Authority=Developer ID Application:'
   printf '%s\n' "$details" | grep -Fqx "TeamIdentifier=$APPLE_TEAM_ID"
   printf '%s\n' "$details" | grep -Eq '^CodeDirectory .*flags=.*runtime'
+  cli_details=$(/usr/bin/codesign --display --verbose=4 "$cli" 2>&1)
+  [[ "$(sed -n '/^Authority=/p' <<< "$cli_details")" == "$(sed -n '/^Authority=/p' <<< "$details")" ]]
+  grep -Fqx "TeamIdentifier=$APPLE_TEAM_ID" <<< "$cli_details"
+  grep -Eq '^CodeDirectory .*flags=.*runtime' <<< "$cli_details"
   /usr/bin/xcrun stapler validate "$app"
   /usr/sbin/spctl --assess --type execute --verbose=2 "$app"
 fi
+
+# The release job also has notarization credentials. Keep them out of the CLI.
+cli_version=$(env -i PATH=/usr/bin:/bin "$cli" --version)
+python3 - "$cli_version" <<'PYTHON'
+import sys
+import tomllib
+
+with open("Cargo.lock", "rb") as lock:
+    sdk, = (p for p in tomllib.load(lock)["package"] if p["name"] == "hellas-sdk")
+revision = sdk["source"].split("#")[1]
+if sys.argv[1] != f"hellas {revision}":
+    raise SystemExit(f"Bundled CLI {sys.argv[1]!r} does not match locked hellas-sdk {revision}")
+PYTHON
+cli_help=$(env -i PATH=/usr/bin:/bin "$cli" --help)
+grep -Fq 'Hellas node CLI' <<< "$cli_help"
